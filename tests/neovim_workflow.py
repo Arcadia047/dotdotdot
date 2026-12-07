@@ -38,6 +38,8 @@ def main():
         (project / "main.py").write_text(main_text)
         (project / "actions.py").write_text('import math\n\nprint(2 + 3)\n')
         (project / "imports.py").write_text('import sys\nimport os\n\nprint(sys.version, os.name)\n')
+        (project / "undo.txt").write_text('original\n')
+        (project / "file with spaces.txt").write_text('retained Trash routing fixture\n')
         (project / "page.html").write_text('<html lang="en"><body></body></html>\n')
         (project / "audit.json").write_text('{"score": 1,}\n')
         web = project / "web"
@@ -124,6 +126,28 @@ def main():
             eventually(lambda: rpc('return vim.bo.modified'), "Space-cA failed to fix a valid missing newline")
             assert not rpc('return vim.tbl_filter(function(n)return n.level==vim.log.levels.ERROR end,_G.workflow_notifications)'), rpc('return _G.workflow_notifications')
             print("PASS native fix-all handles real Ruff diagnostics", flush=True)
+
+            edit('undo.txt')
+            rpc('vim.api.nvim_buf_set_lines(0,0,-1,false,{"branch A"});vim.cmd("let &undolevels=&undolevels");return true')
+            rpc('vim.cmd.undo();vim.api.nvim_buf_set_lines(0,0,-1,false,{"branch B"});return true')
+            keys(' uu')
+            assert rpc('return vim.bo.filetype') == 'undotree', 'Undo tree did not open'
+            rpc('vim.cmd.UndotreeHide();return true')
+            assert rpc('return vim.bo.swapfile'), 'Source buffer has no crash recovery'
+            print("PASS on-demand undo tree opens for branching edits with recovery enabled", flush=True)
+
+            edit('file with spaces.txt')
+            keys(' e')
+            eventually(lambda: rpc('return vim.bo.filetype') == 'neo-tree', "File tree did not open")
+            assert rpc('return vim.fn.maparg("d","n",false,true).desc') == 'trash'
+            assert rpc('return vim.fn.maparg("D","n",false,true).desc') == 'delete'
+            # Observe the exact native argv, without deleting a file or opening Finder.
+            rpc('local u=require("neo-tree.utils");local i=require("neo-tree.ui.inputs");_G.original_execute=u.execute_command;_G.original_confirm=i.confirm;u.execute_command=function(cmd,...) if cmd[1]=="/usr/bin/trash" then _G.trash_argv=cmd;return true,{} end;return _G.original_execute(cmd,...) end;i.confirm=function(_,callback)callback(true)end;return true')
+            keys('d')
+            assert rpc('return _G.trash_argv') == ['/usr/bin/trash', str((project / 'file with spaces.txt').resolve())], rpc('return _G.trash_argv')
+            assert (project / 'file with spaces.txt').read_text() == 'retained Trash routing fixture\n'
+            rpc('require("neo-tree.utils").execute_command=_G.original_execute;require("neo-tree.ui.inputs").confirm=_G.original_confirm;vim.cmd("Neotree close");return true')
+            print("PASS default Trash uses native macOS argv and preserves spaced paths", flush=True)
 
             edit('helpers.py')
             edit('main.py')

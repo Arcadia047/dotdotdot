@@ -121,6 +121,8 @@ return {
 		opts = {
 			close_if_last_window = true,
 			enable_git_status = true,
+			-- Apple's trash accepts absolute paths but does not recognize `--`.
+			trash = { command = { "/usr/bin/trash" } },
 			filesystem = {
 				bind_to_cwd = false,
 				follow_current_file = { enabled = true },
@@ -129,6 +131,17 @@ return {
 					hide_dotfiles = false,
 					hide_gitignored = false,
 				},
+				window = {
+					mappings = {
+						["d"] = "trash",
+						["D"] = "delete",
+						-- Neo-tree cannot restore macOS Trash; Finder owns restoration.
+						["u"] = "none",
+						["U"] = function()
+							vim.system({ "open", vim.fn.expand("~/.Trash") })
+						end,
+					},
+				},
 			},
 			window = {
 				width = 34,
@@ -136,6 +149,14 @@ return {
 				mappings = { ["<space>"] = "none" },
 			},
 		},
+	},
+	{
+		"mbbill/undotree",
+		cmd = "UndotreeToggle",
+		keys = { { "<leader>uu", "<cmd>UndotreeToggle<cr>", desc = "Undo History" } },
+		init = function()
+			vim.g.undotree_SetFocusWhenToggle = 1
+		end,
 	},
 	{
 		"akinsho/bufferline.nvim",

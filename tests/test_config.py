@@ -4,6 +4,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 
 REPO = Path(__file__).resolve().parents[1]
@@ -55,6 +56,68 @@ class Configuration(unittest.TestCase):
     def test_editor_project_save_boundaries(self):
         print(self.run_command([NVIM, '--headless', '-u', 'NONE', '-i', 'NONE', '-n',
                                 '-l', str(REPO/'tests/project.lua')]))
+
+    def test_unsaved_edits_survive_editor_crash(self):
+        source = self.root/'recovery.txt'
+        source.write_text('saved version\n')
+        ready = self.root/'ready'
+        script = self.root/'crash.lua'
+        script.write_text(f'''
+dofile({str(REPO/'nvim/lua/config/options.lua')!r})
+vim.cmd.edit({str(source)!r})
+vim.api.nvim_buf_set_lines(0, 0, -1, false, {{"unsaved after crash"}})
+vim.cmd.preserve()
+vim.fn.writefile({{vim.fn.trim(vim.fn.execute("swapname"))}}, {str(ready)!r})
+vim.wait(30000, function() return false end)
+''')
+        editor = subprocess.Popen([NVIM, '--headless', '-u', 'NONE', '-i', 'NONE',
+                                   '-c', f'lua dofile({str(script)!r})'],
+                                  env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + 8
+            while not ready.exists() and editor.poll() is None and time.monotonic() < deadline:
+                time.sleep(.05)
+            self.assertTrue(ready.exists(), 'Editor did not flush recovery data: ' + (editor.stdout.read().decode() if editor.poll() is not None else 'still running'))
+            swap = Path(ready.read_text().strip())
+            self.assertTrue(swap.is_file())
+            self.assertEqual(swap.parent, self.root/'state/nvim/swap')
+            self.assertEqual(swap.parent.stat().st_mode & 0o777, 0o700)
+        finally:
+            editor.kill()
+            editor.communicate(timeout=5)
+        recovered = self.root/'recovered.txt'
+        script.write_text(f'''
+dofile({str(REPO/'nvim/lua/config/options.lua')!r})
+vim.cmd.recover({str(source)!r})
+vim.fn.writefile(vim.api.nvim_buf_get_lines(0, 0, -1, false), {str(recovered)!r})
+vim.cmd("qa!")
+''')
+        self.run_command([NVIM, '--headless', '-u', 'NONE', '-i', 'NONE', '-l', str(script)])
+        self.assertEqual(recovered.read_text(), 'unsaved after crash\n')
+        self.assertEqual(source.read_text(), 'saved version\n')
+        self.assertEqual(list(self.root.glob('*.sw?')), [])
+
+    def test_saved_undo_history_survives_restart(self):
+        source = self.root/'undo.txt'
+        source.write_text('original\n')
+        script = self.root/'undo.lua'
+        setup = f'dofile({str(REPO/"nvim/lua/config/options.lua")!r})\nvim.cmd.edit({str(source)!r})\n'
+        script.write_text(setup + '''
+vim.api.nvim_buf_set_lines(0, 0, -1, false, {"first save"})
+vim.cmd.write()
+vim.cmd("let &undolevels = &undolevels")
+vim.api.nvim_buf_set_lines(0, 0, -1, false, {"second save"})
+vim.cmd.write()
+vim.cmd("qa!")
+''')
+        self.run_command([NVIM, '--headless', '-u', 'NONE', '-i', 'NONE', '-l', str(script)])
+        script.write_text(setup + '''
+vim.cmd("earlier 1f")
+assert(vim.api.nvim_get_current_line() == "first save", "Saved undo history lost")
+vim.cmd("qa!")
+''')
+        self.run_command([NVIM, '--headless', '-u', 'NONE', '-i', 'NONE', '-l', str(script)])
+        self.assertEqual(source.read_text(), 'second save\n')
 
     def test_shell_palette_refreshes_on_system_appearance_change(self):
         self.env['FZF_DEFAULT_OPTS'] = '--layout=reverse'

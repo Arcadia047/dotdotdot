@@ -141,7 +141,24 @@ Neovim.
 
 Native explicit registers also work: `"+dd` (line to clipboard), `"+d{motion}`, or `"ad{motion}`
 (to named register `a`); counts work before or after the register prefix.
-`u`, `Ctrl-r`, counts, and `.` retain their normal editing behavior.
+`u`, `Ctrl-r`, counts, and `.` retain their normal editing behavior. Neo-tree's
+buffer-local `d` / `D` still handles file Trash/deletion.
+
+## Recovery, undo, and Trash
+
+- `u` / `Ctrl-r` undoes/redoes retained edits. Persistent undo keeps saved
+  history across restarts; it is bounded by `undolevels`, not an unlimited archive.
+- `Space uu` opens the undo-tree panel, including alternate edit branches.
+  Press `?` there for its controls; `Space uu` closes it again.
+- Unsaved source buffers use native swap recovery in Neovim's private state
+  directory. After a crash, use the native recovery prompt or `nvim -r path`.
+  Inspect recovered text before saving. Swap updates are periodic, so the last
+  few keystrokes may not have reached disk.
+- In Neo-tree, `d` moves to macOS Trash after confirmation. `D` permanently
+  deletes after confirmation. `U` opens Trash in Finder for restoration;
+  Neo-tree's `u` restore action is unavailable on macOS.
+- In zsh, use `trash path...` for reversible removal. `rm` retains its normal
+  permanent-deletion behavior.
 
 ## Shell suggestions and completion
 

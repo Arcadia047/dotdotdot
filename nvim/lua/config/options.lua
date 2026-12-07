@@ -18,8 +18,12 @@ vim.opt.softtabstop = 2
 vim.opt.smartindent = true
 vim.opt.undofile = true
 vim.opt.undolevels = 10000
--- Persistent undo covers recovery; in-memory swap files only add noise files.
-vim.opt.swapfile = false
+-- Undo history is saved on :write; swap files protect subsequent unsaved edits.
+-- Keep recovery files in private state, never beside source files.
+local swap_directory = vim.fn.stdpath("state") .. "/swap"
+vim.fn.mkdir(swap_directory, "p", 448) -- 0700
+vim.opt.directory = { swap_directory .. "//" }
+vim.opt.swapfile = true
 -- Restore the view (folds, cursor position) when jumping through the tag stack.
 vim.opt.jumpoptions = "view"
 -- Allow cursor past the edge only in visual block mode, for column edits.

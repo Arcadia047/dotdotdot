@@ -45,6 +45,23 @@ In Rex, select text with the mouse and press `Cmd-C`, or enter native keyboard
 copy mode with `Ctrl-a [` (`Shift-Cmd-C`), press `v` to select, and press `y` to
 yank and exit.
 
+## Editor recovery and reversible removal
+
+Neovim's persistent undo preserves saved edit history across restarts.
+`Space uu` opens the on-demand undo-tree panel to inspect and revisit branches;
+`?` shows its controls. Undo reaches the oldest retained state, not necessarily
+the beginning of a file's lifetime. Native swap files separately protect unsaved
+edits after a crash. They live under Neovim's private state directory instead of
+beside source files. Follow the native recovery prompt or run `nvim -r path`,
+inspect the recovered buffer, and save it deliberately. Recovery is periodic,
+so very recent keystrokes may not have been flushed before a crash.
+
+Neo-tree's `d` moves files to macOS Trash; `D` explicitly selects permanent
+deletion. Both retain confirmation. `U` opens Trash in Finder for restoration,
+because the plugin does not implement macOS restore. In the shell, use the
+system's `trash path...`; native `rm` remains unchanged. No separate trash service
+or deletion ledger is maintained.
+
 ## Shell workflow
 
 Native zsh owns paths, editing, completion semantics, and history. fzf/fzf-tab
