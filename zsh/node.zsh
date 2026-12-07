@@ -2,9 +2,11 @@
 # Directory changes and prompts may activate installed versions, never install.
 if (( $+commands[fnm] )); then
   autoload -Uz add-zsh-hook
-  # Remove the old interactive auto-install hook when reloading this shell.
+  # Remove the old interactive auto-install hook and stale corepack env on reload.
+  # Node 25+/26 unbundled Corepack; install it explicitly (`npm i -g corepack`) when needed.
   add-zsh-hook -d chpwd _fnm_autoload_hook
-  eval "$(fnm env --version-file-strategy=recursive --corepack-enabled --shell zsh)"
+  unset FNM_COREPACK_ENABLED
+  eval "$(fnm env --version-file-strategy=recursive --shell zsh)"
 
   _dotdotdot_node_refresh() {
     local message previous="${DOTDOTDOT_NODE_ERROR:-}"

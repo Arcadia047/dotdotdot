@@ -175,7 +175,12 @@ DOTFILES_THEME_FORCE=light /bin/zsh -dfc 'source ./zsh/theme.zsh; _dotdotdot_app
         fake_bin = self.root/'bin'
         fake_bin.mkdir()
         rex = fake_bin/'rex'
-        rex.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$HOME/rex.calls"\n')
+        rex.write_text('''#!/bin/sh
+printf "%s\\n" "$*" >> "$HOME/rex.calls"
+if [ "$1" = client ] && [ "$2" = ls ]; then
+  printf '{"clients":[]}\\n'
+fi
+''')
         rex.chmod(0o755)
         self.env['PATH'] = str(fake_bin) + ':' + self.env['PATH']
         self.run_command(['/bin/bash', '-c', 'source ./bootstrap.sh; link_dotfiles'])
@@ -184,7 +189,32 @@ DOTFILES_THEME_FORCE=light /bin/zsh -dfc 'source ./zsh/theme.zsh; _dotdotdot_app
         self.assertEqual((rex_dir/'init.lua').resolve(), (REPO/'rex/init.lua').resolve())
         self.assertEqual(local_ssh.read_text(), '# machine-local ssh guard\n')
         calls = (self.root/'rex.calls').read_text().splitlines()
-        self.assertEqual(calls, ['terminfo setup', 'skill setup'])
+        self.assertEqual(calls, ['terminfo setup', 'skill setup', 'client ls --json'])
+
+    def test_configure_rex_client_applies_themes_and_settings_and_supports_dry_run(self):
+        fake_bin = self.root/'bin'
+        fake_bin.mkdir()
+        rex = fake_bin/'rex'
+        rex.write_text('''#!/bin/sh
+if [ "$1" = client ] && [ "$2" = ls ]; then
+  printf '{"clients":[{"client_id":"client:mac","connection_state":"connected","info":{"kind":"app","platform":"macos"}}]}\\n'
+  exit 0
+fi
+printf "%s\\n" "$*" >> "$HOME/rex-do.calls"
+''')
+        rex.chmod(0o755)
+        self.env['PATH'] = str(fake_bin) + ':' + self.env['PATH']
+        dry_output = self.run_command(['python3', str(REPO/'scripts/configure-rex-client'), '--dry-run'])
+        self.assertIn('[dry-run]', dry_output)
+        self.assertFalse((self.root/'rex-do.calls').exists())
+        self.run_command(['python3', str(REPO/'scripts/configure-rex-client')])
+        calls = (self.root/'rex-do.calls').read_text().splitlines()
+        self.assertIn(f'-C client:mac do client.theme.import path={(REPO/"rex/themes/dotdotdot-rose-pine-main").resolve()}', calls)
+        self.assertIn(f'-C client:mac do client.theme.import path={(REPO/"rex/themes/dotdotdot-rose-pine-dawn").resolve()}', calls)
+        self.assertIn('-C client:mac do client.setting.interface.appearance.scheme value=auto', calls)
+        self.assertIn('-C client:mac do client.setting.terminal.typography.font value=Maple Mono NL NFM', calls)
+        self.assertIn('-C client:mac do client.setting.terminal.typography.size value=20', calls)
+        self.assertIn('-C client:mac do client.setting.terminal.advanced_fonts.ligatures value=false', calls)
 
     def test_bootstrap_check_rex_rejects_missing_terminfo_or_skills(self):
         fake_bin = self.root/'bin'

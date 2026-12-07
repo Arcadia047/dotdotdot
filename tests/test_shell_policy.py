@@ -60,8 +60,10 @@ class ShellPolicy(unittest.TestCase):
             project.mkdir()
             (project/'.nvmrc').write_text(version + '\n')
         result = self.zsh('''
+export FNM_COREPACK_ENABLED=true
 cd service-a
 source "$DOTDOTDOT_TEST_REPO/zsh/node.zsh"
+[[ "${FNM_COREPACK_ENABLED:-false}" == false ]] || exit 10
 [[ "$(node --version)" == v20.18.2 ]] || exit 1
 cd ../service-b
 [[ "$(node --version)" == v24.20.0 ]] || exit 2

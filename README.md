@@ -25,6 +25,7 @@ Rex replaces both WezTerm and tmux with a native macOS client (`libghostty` rend
 
 - **Hybrid keybindings (`rex/init.lua`):** `Ctrl-h/l` cycles Neovim file buffers (unbound in Rex); `Ctrl-k/j` and `Shift-Left/Right` switch Rex tabs from Neovim, shells, or pickers; `Ctrl-a` preserves tmux-style splits, non-wrapping focus (`h/j/k/l`), pane moves (`H/J/K/L`), exclusive resize mode (`r`), copy mode (`[`), and cwd-aware new tabs (`c` via the `new_task` action) alongside native macOS `Cmd` shortcuts (`Cmd-T`, `Cmd-W`, `Cmd-D`, `Cmd-1…9`, `Cmd-Shift-P`, `Cmd-Z` Undo Close). See [keybindings](KEYBINDINGS.md).
 - **Session & Neovim resume:** Rex Server persists sessions, tabs, panes, working directories, and ~64 MiB scrollback across app closes and server restarts. `nvim/lua/config/rex_resume.lua` hooks `persistence.nvim` (`SessionWritePost`, `FocusLost`, and debounced `BufWritePost`) to sign and emit `OSC 7577` resume reports, trusted by `resume.trust.nvim` in `rex/init.lua` strictly under `~/.local/state/nvim/sessions`.
+- **Client themes & settings (`rex/client-settings.json`):** `scripts/configure-rex-client` (run automatically by `bootstrap.sh` when `Rex.app` is connected) imports both generated Rosé Pine Ghostty themes and applies `auto` appearance, `Maple Mono NL NFM` at 20pt, and ligatures off.
 - **Terminfo & agent integration:** `rex terminfo setup` installs `xterm-rex` and an SSH downgrade guard (`TERM=xterm-256color` for hosts without `xterm-rex`). `rex skill setup` maintains `~/.agents/skills/rex` and `~/.claude/skills/rex` so coding agents (including Antigravity, Claude Code, and Codex) can control Rex via `$REX_BLOCK`.
 
 Apply changes to `rex/init.lua` with `rex config reload` (or `Ctrl-a R`).
@@ -131,8 +132,9 @@ column.
 
 - **Rex:** `scripts/generate-rex-themes` generates Ghostty-format themes
   (`rex/themes/dotdotdot-rose-pine-main` and `dotdotdot-rose-pine-dawn`) from
-  `theme/palette.tsv`, verified by `tests/test_palette.py`. Import them into Rex
-  with `client.theme.import` and keep Rex Color Scheme set to `auto`.
+  `theme/palette.tsv`, verified by `tests/test_palette.py`. `rex/client-settings.json`
+  and `scripts/configure-rex-client` import and select both themes and keep Rex
+  Color Scheme set to `auto`.
 - **zsh / Powerlevel10k / fzf:** `zsh/theme.zsh` queries macOS appearance and
   refreshes shell colors and Powerlevel10k on `precmd` (between commands).
 - **Neovim:** `nvim/lua/config/theme.lua` queries macOS appearance on startup,

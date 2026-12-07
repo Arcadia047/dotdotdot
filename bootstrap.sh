@@ -210,7 +210,7 @@ link_item() {
 
   run ln -s "$source" "$target"
 
-  if ((!dry_run)) && ! same_target "$source" "$target"; then
+  if ((dry_run == 0)) && ! same_target "$source" "$target"; then
     die "Failed to link $target -> $source"
   fi
 
@@ -230,6 +230,11 @@ configure_rex() {
 
   run "$rex_bin" terminfo setup
   run "$rex_bin" skill setup
+  if ((dry_run)); then
+    "$repo_root/scripts/configure-rex-client" --dry-run
+  else
+    "$repo_root/scripts/configure-rex-client"
+  fi
 }
 
 link_dotfiles() {
@@ -272,9 +277,10 @@ install_runtime_tools() {
   local metals_version="1.6.8"
   local metals_version_file="$metals_dir/.version"
 
-  run fnm install --lts
+  # Node 25+/26 unbundled Corepack; disable fnm's corepack hook during install.
+  run env FNM_COREPACK_ENABLED=false fnm install --lts
   run fnm default lts-latest
-  if ((!dry_run)); then
+  if ((dry_run == 0)); then
     eval "$(fnm env --shell bash)"
   fi
   run fnm use default
@@ -513,7 +519,7 @@ main() {
   if ((install_tools)); then
     configure_runtime_environment
     install_runtime_tools
-    if ((!dry_run)); then
+    if ((dry_run == 0)); then
       check_installation
     fi
   fi
