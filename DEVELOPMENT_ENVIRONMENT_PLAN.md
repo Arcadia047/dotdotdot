@@ -1,4 +1,4 @@
-> Current navigation contract: [KEYBINDINGS.md](KEYBINDINGS.md). The September 2026 revision uses Ctrl-h/l for Neovim buffers and Ctrl-k/j for tmux windows, keeps split focus behind explicit prefixes, and makes WezTerm a host with explicit utility shortcuts. Dated acceptance below remains historical.
+> Current architecture and navigation contract: [README.md](README.md) and [KEYBINDINGS.md](KEYBINDINGS.md). As of December 2026, this environment migrated from WezTerm + tmux to native **Rex** multiplexing with macOS auto-only theming. The plan and dated acceptance below remain historical.
 
 # Development Environment Plan
 

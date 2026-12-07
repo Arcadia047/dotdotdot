@@ -14,87 +14,102 @@ local function equal(actual, expected)
 	assert(vim.deep_equal(actual, expected), vim.inspect(actual) .. " != " .. vim.inspect(expected))
 end
 package.path = repo .. "/nvim/lua/?.lua;" .. package.path
-local actions = setmetatable({}, {
-	__index = function(tbl, name)
-		local action = function(value)
-			return { name = name, value = value }
-		end
-		rawset(tbl, name, action)
-		return action
-	end,
-})
-local wez_events, wez_children = {}, {}
-local system_appearance = "Light"
-local wez_global = {}
-package.preload.wezterm = function()
-	return {
-		config_dir = repo .. "/wezterm",
-		GLOBAL = wez_global,
-		gui = {
-			get_appearance = function()
-				return system_appearance
+
+check("rex hybrid keybindings preserve muscle memory and leave ctrl+h/l unbound", function()
+	local bindings, modes, actions_registered, settings = {}, {}, {}, {}
+	_G.rex = {
+		bind = function(key_spec, action, args)
+			bindings[key_spec] = { action = action, args = args }
+		end,
+		mode = function(name, opts)
+			modes[name] = opts
+		end,
+		action = function(spec)
+			actions_registered[spec.name] = spec
+		end,
+		set = function(name, value)
+			settings[name] = value
+		end,
+		match = {
+			under = function(dir)
+				return { kind = "under", dir = dir }
 			end,
 		},
-		on = function(name, callback)
-			wez_events[name] = callback
-		end,
-		run_child_process = function(args)
-			table.insert(wez_children, args)
-			return true, "", ""
-		end,
-		action = actions,
-		config_builder = function()
-			return {}
-		end,
-		font = function(x)
-			return x
-		end,
-		action_callback = function(x)
-			return x
-		end,
-		add_to_config_reload_watch_list = function() end,
 	}
-end
-local wez = dofile(repo .. "/wezterm/wezterm.lua")
-local function key(name, mods)
-	for _, binding in ipairs(wez.keys) do
-		if binding.key == name and binding.mods == mods then
-			return binding.action
-		end
+	dofile(repo .. "/rex/init.lua")
+	_G.rex = nil
+	equal(bindings["ctrl+h"], nil)
+	equal(bindings["ctrl+l"], nil)
+	equal(bindings["ctrl+j"].action, "client.tab.next")
+	equal(bindings["ctrl+k"].action, "client.tab.previous")
+	equal(bindings["shift+left"].action, "client.tab.previous")
+	equal(bindings["shift+right"].action, "client.tab.next")
+	equal(bindings["ctrl+a>c"].action, "new_task")
+	assert(actions_registered.new_task)
+	equal(bindings["ctrl+a>h"], { action = "pane.focus", args = { direction = "left", wrap = false } })
+	equal(bindings["ctrl+a>j"], { action = "pane.focus", args = { direction = "down", wrap = false } })
+	equal(bindings["ctrl+a>k"], { action = "pane.focus", args = { direction = "up", wrap = false } })
+	equal(bindings["ctrl+a>l"], { action = "pane.focus", args = { direction = "right", wrap = false } })
+	equal(bindings["ctrl+a>["].action, "pane.copy_mode.enter")
+	equal(bindings["ctrl+a>shift+r"].action, "client.config.reload")
+	equal(bindings["ctrl+a>r"], { action = "client.mode.enter", args = { name = "resize" } })
+	equal(modes.resize, { exclusive = true })
+	equal(bindings["resize/h"], { action = "pane.resize", args = { direction = "left", amount = 5 } })
+	equal(bindings["resize/escape"].action, "client.mode.exit")
+	equal(bindings["resize/enter"].action, "client.mode.exit")
+	for index = 1, 9 do
+		equal(bindings["ctrl+a>" .. index], { action = "client.tab.goto", args = { index = index } })
 	end
-end
-check("host whitelist leaves terminal navigation unclaimed", function()
-	equal(wez.disable_default_key_bindings, true)
-	for _, letter in ipairs({ "h", "j", "k", "l", "t" }) do
-		equal(key(letter, "CTRL"), nil)
-	end
-	equal(key("LeftArrow", "SHIFT"), nil)
-	equal(key("RightArrow", "SHIFT"), nil)
-	equal(key("Tab", "CTRL"), nil)
+	equal(settings["resume.trust.nvim"], {
+		command = { "nvim", "-S", { kind = "under", dir = "~/.local/state/nvim/sessions" } },
+	})
 end)
-check("accidental host workspace shortcuts are no-ops", function()
-	equal(key("t", "CMD"), actions.Nop)
-	equal(key("w", "CMD"), actions.Nop)
-	for number = 1, 9 do
-		equal(key(tostring(number), "CMD"), actions.Nop)
-	end
+check("neovim osc7577 resume clears env token and signs session report", function()
+	vim.env.OSC7577_TOKEN = "secret-test-token"
+	local resume = dofile(repo .. "/nvim/lua/config/rex_resume.lua")
+	resume.setup()
+	equal(vim.env.OSC7577_TOKEN, nil)
+	equal(resume.has_token(), true)
+	local session_path = "/tmp/sessions/project.vim"
+	local report = resume.format_report(session_path, "secret-test-token", 4242, 1700000000)
+	local expected_argv = table.concat({
+		vim.base64.encode("nvim"),
+		vim.base64.encode("-S"),
+		vim.base64.encode(session_path),
+	}, ",")
+	local body = "pid=4242:time=1700000000:argv=" .. expected_argv
+	local mac = vim.fn.sha256(body .. ":secret-test-token")
+	equal(report, "\27]7577;" .. body .. ":mac=" .. mac .. "\27\\")
+	local saves = 0
+	local attached = resume.attach_persistence({
+		save = function()
+			saves = saves + 1
+		end,
+	})
+	equal(attached, true)
+	local buf = vim.api.nvim_create_buf(true, false)
+	vim.api.nvim_buf_set_name(buf, "/tmp/rex-resume-test.txt")
+	vim.api.nvim_exec_autocmds("BufWritePost", { buffer = buf })
+	vim.api.nvim_exec_autocmds("BufWritePost", { buffer = buf })
+	equal(saves, 1) -- Debounced second write within window.
+	vim.api.nvim_exec_autocmds("FocusLost", {})
+	equal(saves, 2) -- FocusLost forces save.
+	resume.stop()
+	vim.api.nvim_exec_autocmds("FocusLost", {})
+	equal(saves, 2) -- stop() halts automatic persistence saves.
+	vim.api.nvim_buf_delete(buf, { force = true })
 end)
-check("infrequent host management is explicitly modified", function()
-	equal(key("n", "CMD|SHIFT"), actions.SpawnWindow)
-	equal(key("p", "CMD|SHIFT"), actions.ActivateCommandPalette)
-	equal(key("w", "CMD|SHIFT").value.confirm, true)
-end)
-check("host clipboard shortcuts use the system clipboard", function()
-	equal(key("c", "CMD"), { name = "CopyTo", value = "Clipboard" })
-	equal(key("v", "CMD"), { name = "PasteFrom", value = "Clipboard" })
-	equal(key("y", "NONE"), nil)
-	equal(key("p", "NONE"), nil)
-end)
-check("dark file overrides inherited light environment", function()
-	vim.env.DOTFILES_THEME = "light"
+check("editor theme follows forced mode and maps to rose-pine variants", function()
+	vim.env.DOTFILES_THEME_FORCE = "dark"
 	local spec = dofile(repo .. "/nvim/lua/plugins/theme.lua")
-	equal(require("config.theme").variant(require("config.theme").mode()), "main")
+	local theme = require("config.theme")
+	equal(theme.mode(), "dark")
+	equal(theme.variant(theme.mode()), "main")
 	equal(spec[1].name, "rose-pine")
+	vim.env.DOTFILES_THEME_FORCE = "light"
+	equal(theme.mode(), "light")
+	equal(theme.variant(theme.mode()), "dawn")
+	vim.env.DOTFILES_THEME_FORCE = nil
 end)
 check("unversioned JDK retains discovered path", function()
 	local java = dofile(repo .. "/nvim/lua/config/java.lua")
@@ -143,132 +158,12 @@ check("invalid explicit JAVA_HOME is rejected", function()
 	assert(not pcall(dofile(repo .. "/nvim/lua/config/java.lua").runtimes))
 	vim.env.JAVA_HOME = nil
 end)
-check("both terminal and editor honor the theme file", function()
-	local state = vim.env.XDG_CONFIG_HOME .. "/dotfiles-theme"
-	for _, mode in ipairs({ "light", "dark" }) do
-		vim.fn.writefile({ mode }, state)
-		vim.env.DOTFILES_THEME = mode == "light" and "dark" or "light"
-		equal(require("config.theme").mode(), mode)
-		equal(dofile(repo .. "/wezterm/wezterm.lua").color_scheme, mode == "light" and "rose-pine-dawn" or "rose-pine")
-	end
-end)
-check("missing or invalid theme state defaults to light but respects explicit dark", function()
-	local state = vim.env.XDG_CONFIG_HOME .. "/dotfiles-theme"
+check("editor palette colors match theme/palette.tsv in both modes", function()
 	local theme = require("config.theme")
-	for _, contents in ipairs({ {}, { "invalid" } }) do
-		if #contents == 0 then
-			vim.fn.delete(state)
-		else
-			vim.fn.writefile(contents, state)
-		end
-		for _, env_mode in ipairs({ "", "invalid", "light", "dark" }) do
-			vim.env.DOTFILES_THEME = env_mode
-			local expected = env_mode == "dark" and "dark" or "light"
-			equal(theme.mode(), expected)
-			local terminal = dofile(repo .. "/wezterm/wezterm.lua")
-			equal(terminal.color_scheme, expected == "dark" and "rose-pine" or "rose-pine-dawn")
-			equal(terminal.set_environment_variables.COLORFGBG, expected == "dark" and "15;0" or "0;15")
-		end
-	end
-	vim.fn.writefile({ "dark" }, state)
-end)
-check("native appearance events follow auto and preserve manual overrides", function()
-	local state = vim.env.XDG_CONFIG_HOME .. "/dotfiles-theme"
-	vim.fn.writefile({ "auto" }, state)
-	vim.env.DOTFILES_THEME = "dark"
-	system_appearance = "Light"
-	local terminal = dofile(repo .. "/wezterm/wezterm.lua")
-	equal(terminal.color_scheme, "rose-pine-dawn")
-	equal(#wez_children, 0) -- Config evaluation must never spawn a synchronizer.
-	local overrides, appearance, override_calls =
-		{ font_size = 19, window_frame = { font_size = 11 } }, "LightHighContrast", 0
-	local window = {
-		get_appearance = function()
-			return appearance
-		end,
-		get_config_overrides = function()
-			return vim.deepcopy(overrides)
-		end,
-		set_config_overrides = function(_, value)
-			overrides = value
-			override_calls = override_calls + 1
-		end,
-	}
-	local event = assert(wez_events["window-config-reloaded"])
-	event(window)
-	equal(overrides.color_scheme, "rose-pine-dawn")
-	equal(overrides.font_size, 19)
-	equal(overrides.window_frame.font_size, 11)
-	equal(overrides.set_environment_variables.COLORFGBG, "0;15")
-	equal(#wez_children, 1)
-	event(window) -- Overrides re-emit this event; no loop or duplicate sync.
-	equal(override_calls, 1)
-	equal(#wez_children, 1)
-	appearance = "DarkHighContrast"
-	event(window)
-	equal(overrides.color_scheme, "rose-pine")
-	equal(overrides.set_environment_variables.DOTFILES_THEME, "dark")
-	equal(overrides.colors.foreground, "#e0def4")
-	equal(overrides.command_palette_fg_color, "#e0def4")
-	equal(#wez_children, 2)
-	equal(wez_children[2][6], "dark")
-	vim.fn.writefile({ "light" }, state)
-	event(window)
-	equal(overrides.color_scheme, "rose-pine-dawn")
-	equal(#wez_children, 2)
-	vim.fn.writefile({ "dark" }, state)
-end)
-check("terminal text, selection and UI use the selected palette", function()
-	local state = vim.env.XDG_CONFIG_HOME .. "/dotfiles-theme"
-	for _, mode in ipairs({ "light", "dark", "light" }) do
-		vim.fn.writefile({ mode }, state)
-		local terminal = dofile(repo .. "/wezterm/wezterm.lua")
-		local text = mode == "light" and "#464261" or "#e0def4"
-		local base = mode == "light" and "#faf4ed" or "#191724"
-		local selected = mode == "light" and "#dfdad9" or "#403d52"
-		assert(terminal.colors, "terminal colors still depend on bundled scheme defaults")
-		equal(terminal.colors.foreground, text)
-		equal(terminal.colors.background, base)
-		equal(terminal.colors.selection_fg, text)
-		equal(terminal.colors.selection_bg, selected)
-		equal(terminal.colors.ansi[8], text)
-		equal(terminal.colors.brights[8], text)
-		equal(terminal.colors.tab_bar.inactive_tab.fg_color, text)
-		equal(terminal.command_palette_fg_color, text)
-		equal(terminal.window_frame.active_titlebar_bg, base)
-	end
-	vim.fn.writefile({ "dark" }, state)
-end)
-check("auto mode refreshes the focused editor after atomic state replacement", function()
-	local config = vim.env.XDG_CONFIG_HOME
-	local theme = require("config.theme")
-	vim.fn.writefile({ "auto" }, config .. "/dotfiles-theme")
-	vim.fn.writefile({ "light" }, config .. "/dotfiles-theme-system")
-	local observed = theme.mode()
-	equal(observed, "light")
-	theme.watch(function()
-		observed = theme.mode()
-	end)
-	vim.fn.writefile({ "dark" }, config .. "/theme-replacement")
-	assert(vim.uv.fs_rename(config .. "/theme-replacement", config .. "/dotfiles-theme-system"))
-	assert(
-		vim.wait(2000, function()
-			return observed == "dark"
-		end),
-		"Dark appearance was not observed"
-	)
-	vim.fn.writefile({ "light" }, config .. "/theme-replacement")
-	assert(vim.uv.fs_rename(config .. "/theme-replacement", config .. "/dotfiles-theme"))
-	assert(
-		vim.wait(2000, function()
-			return observed == "light"
-		end),
-		"Manual override was not observed"
-	)
-	theme.watcher:stop()
-	theme.watcher:close()
-	theme.watcher = nil
-	vim.fn.writefile({ "dark" }, config .. "/dotfiles-theme")
+	equal(theme.colors("dark").base, "#191724")
+	equal(theme.colors("dark").text, "#e0def4")
+	equal(theme.colors("light").base, "#faf4ed")
+	equal(theme.colors("light").text, "#464261")
 end)
 print(string.format("%d checks, %d failures", checks, failures))
 if failures > 0 then

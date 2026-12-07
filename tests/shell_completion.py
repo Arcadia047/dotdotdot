@@ -31,8 +31,7 @@ def main():
         root = Path(directory)
         config = root / 'config'
         config.mkdir()
-        (config / 'dotfiles-theme').write_text('auto\n')
-        (config / 'dotfiles-theme-system').write_text('light\n')
+        (config / 'mock-appearance').write_text('light\n')
         for name in ('alpha-fixture.txt', 'beta-fixture.txt'):
             (root / name).touch()
         (root / 'gamma-fixture-dir').mkdir()
@@ -42,6 +41,8 @@ POWERLEVEL9K_DISABLE_CONFIGURATION_WIZARD=true
 POWERLEVEL9K_LEFT_PROMPT_ELEMENTS=(prompt_char)
 POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS=()
 source "$DOTDOTDOT_TEST_REPO/.zshrc"
+_dotdotdot_system_theme() { read -r _mode < "$XDG_CONFIG_HOME/mock-appearance" && print -r -- "$_mode"; }
+_dotdotdot_refresh_theme
 print -s -- 'echo suggestion-accepted'
 print -s -- 'git status --short'
 print -s -- 'cd gamma-fixture-dir/deeper/place'
@@ -70,9 +71,9 @@ bindkey '^Xe' autosuggest-enable
         env = dict(os.environ, HOME=directory, ZDOTDIR=directory,
                    XDG_CONFIG_HOME=directory + '/config', XDG_CACHE_HOME=directory + '/cache',
                    XDG_STATE_HOME=directory + '/state', XDG_DATA_HOME=directory + '/data',
-                   TMUX_BOOTSTRAPPED='1', DOTDOTDOT_TEST_REPO=str(repo), TERM='xterm-256color',
+                   DOTDOTDOT_TEST_REPO=str(repo), TERM='xterm-256color',
                    COLORTERM='truecolor')
-        for key in ('TMUX', 'TMUX_PANE', '_DOTDOTDOT_ENV_LOADED', '_DOTDOTDOT_FZF_BASE_OPTS'):
+        for key in ('DOTFILES_THEME_FORCE', '_DOTDOTDOT_ENV_LOADED', '_DOTDOTDOT_FZF_BASE_OPTS'):
             env.pop(key, None)
         pid, master = pty.fork()
         if pid == 0:
@@ -173,51 +174,32 @@ bindkey '^Xe' autosuggest-enable
             assert pwd_snapshot() == root_path + '/gamma-fixture-dir', 'Missing path must not navigate'
             send(b'\x15source "$DOTDOTDOT_TEST_REPO/.zshrc"\r')
             pump(0.5)
+            send(b'_dotdotdot_system_theme() { read -r _mode < "$XDG_CONFIG_HOME/mock-appearance" && print -r -- "$_mode"; }\r')
+            pump(0.3)
             send(b'git stat')
             send(b'\t')
             expect_buffer('git status', 'Config reload retains native Tab semantics')
-            send(b'\x15tmux a -t lear')
-            for mode, colorfgbg, command_color, prompt_color in (
-                    ('dark', '15;0', '#31748f', '#c4a7e7'),
-                    ('light', '0;15', '#286983', '#907aa9')):
-                # Model WezTerm's atomic cache replacement while ZLE owns a pending line.
-                temporary = config / 'appearance-next'
-                temporary.write_text(mode + '\n')
-                temporary.replace(config / 'dotfiles-theme-system')
-                send(b'n')
+            for mode, colorfgbg, command_color, prompt_color, suggestion_color in (
+                    ('dark', '15;0', '#31748f', '#c4a7e7', '#908caa'),
+                    ('light', '0;15', '#286983', '#907aa9', '#797593')):
+                (config / 'mock-appearance').write_text(mode + '\n')
+                send(b'\x15\r')
+                pump(0.3)
+                send(b'echo sugges')
+                wait_for(lambda: snapshot()[:2] == ['echo sugges', 'tion-accepted'],
+                         'A suggestion must be visible after precmd theme refresh')
                 file = root / 'theme-snapshot'
                 file.unlink(missing_ok=True)
                 send(b'\x18\x14')
                 wait_for(file.exists, 'Theme capture widget must run')
                 actual = file.read_text().splitlines()
-                assert actual[:4] == ['tmux a -t learn', '15', mode, colorfgbg], \
-                    f'{mode} transition must refresh the palette without executing/editing the command: {actual!r}'
+                assert actual[:4] == ['echo sugges', '11', mode, colorfgbg], \
+                    f'{mode} precmd refresh failed: {actual!r}'
                 assert actual[4:7] == ['none', 'underline', 'fg=' + command_color], actual
                 assert actual[7] == prompt_color, actual
-                assert any(region.startswith('0 4 fg=' + command_color) for region in actual[8:]), actual
-                assert any(region.startswith('5 6 none') for region in actual[8:]), actual
-                assert any(region.startswith('10 15 none') for region in actual[8:]), actual
-                print('PASS ' + mode + ' switch repaints the pending command and inherits readable argument colors', flush=True)
-                send(b'\x7f')
-            for mode, suggestion_color in (('dark', '#908caa'), ('light', '#797593')):
-                send(b'\x15echo sugges')
-                wait_for(lambda: snapshot()[:2] == ['echo sugges', 'tion-accepted'],
-                         'A suggestion must be visible before switching appearance')
-                temporary = config / 'appearance-next'
-                temporary.write_text(mode + '\n')
-                temporary.replace(config / 'dotfiles-theme-system')
-                send(b't')
-                wait_for(lambda: snapshot()[:2] == ['echo suggest', 'ion-accepted'],
-                         'Theme refresh must preserve the pending suggestion')
-                file = root / 'theme-snapshot'
-                file.unlink(missing_ok=True)
-                send(b'\x18\x14')
-                wait_for(file.exists, 'Theme capture widget must run')
-                actual = file.read_text().splitlines()
-                assert actual[2] == mode, actual
-                assert any(region.startswith('12 24 fg=' + suggestion_color)
+                assert any(region.startswith('11 24 fg=' + suggestion_color)
                            for region in actual[8:]), actual
-                print('PASS ' + mode + ' switch repaints and preserves the visible suggestion', flush=True)
+                print('PASS ' + mode + ' precmd refresh updates prompt, syntax and suggestion colors', flush=True)
         finally:
             os.kill(pid, signal.SIGHUP)
             os.close(master)

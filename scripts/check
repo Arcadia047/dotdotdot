@@ -8,11 +8,11 @@ for command_name in python3 nvim shellcheck stylua shfmt; do
     exit 1
   }
 done
-bash -n bootstrap.sh scripts/check scripts/use-wezterm-nightly
+bash -n bootstrap.sh scripts/check
 for file in .zshrc .zprofile zsh/*.zsh; do /bin/zsh -n "$file"; done
-shellcheck bootstrap.sh scripts/check scripts/use-wezterm-nightly
-shfmt -d -i 2 bootstrap.sh scripts/check scripts/use-wezterm-nightly
-stylua --check theme nvim wezterm scripts/*.lua tests/*.lua
+shellcheck bootstrap.sh scripts/check
+shfmt -d -i 2 bootstrap.sh scripts/check
+stylua --check theme nvim rex scripts/*.lua tests/*.lua
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 if [[ -d .git || -f .git ]]; then git diff --check; fi
 printf '%s\n' 'All repository checks passed. Run ./bootstrap.sh --check for this machine; see README.md for interactive acceptance.'

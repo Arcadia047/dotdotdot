@@ -52,7 +52,13 @@ return {
 				end,
 			})
 			vim.cmd.colorscheme("rose-pine")
-			local function refresh()
+			local last_check = vim.uv.now()
+			local function refresh(force)
+				local now = vim.uv.now()
+				if not force and (now - last_check) < 5000 then
+					return
+				end
+				last_check = now
 				local mode = theme.mode()
 				if mode ~= theme_mode then
 					theme_mode = mode
@@ -60,13 +66,22 @@ return {
 					vim.cmd.colorscheme("rose-pine")
 				end
 			end
+			local group = vim.api.nvim_create_augroup("UserTheme", { clear = true })
 			vim.api.nvim_create_autocmd("FocusGained", {
-				group = vim.api.nvim_create_augroup("UserTheme", { clear = true }),
+				group = group,
 				-- Colorscheme/plugin repaint hooks must run inside this focus event.
 				nested = true,
-				callback = refresh,
+				callback = function()
+					refresh(true)
+				end,
 			})
-			theme.watch(refresh)
+			vim.api.nvim_create_autocmd("CursorHold", {
+				group = group,
+				nested = true,
+				callback = function()
+					refresh(false)
+				end,
+			})
 		end,
 	},
 }

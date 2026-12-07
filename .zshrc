@@ -6,7 +6,6 @@ fi
 typeset -g _DOTDOTDOT_REPO_ROOT="${${(%):-%x}:A:h}"
 source "$_DOTDOTDOT_REPO_ROOT/zsh/env.zsh"
 source "$_DOTDOTDOT_REPO_ROOT/zsh/theme.zsh"
-source "$_DOTDOTDOT_REPO_ROOT/zsh/omp.zsh"
 unset _DOTDOTDOT_REPO_ROOT
 
 typeset -U path PATH fpath FPATH
@@ -164,28 +163,6 @@ if (( $+widgets[fzf-history-widget] )); then
   bindkey '^R' shared-history-search
 fi
 
-# Start the tmux server on first interactive use so `tmux ls` works in a
-# fresh terminal instead of reporting "no server running". A throwaway
-# _boot session keeps the server alive while tmux-continuum's auto-restore
-# (fires ~1s after server start) recreates the saved sessions; the boot
-# session is removed afterwards so resurrect never persists it.
-ensure_tmux_server() {
-  (( $+commands[tmux] )) || return 0
-  [[ -o interactive && -z "$TMUX" && -z "$TMUX_BOOTSTRAPPED" ]] || return 0
-  typeset -g TMUX_BOOTSTRAPPED=1
-  tmux has-session 2>/dev/null && return 0
-  tmux new-session -d -s _boot 2>/dev/null || return 0
-  (
-    integer i
-    for (( i = 0; i < 10; i++ )); do
-      sleep 1
-      (( $(tmux list-sessions 2>/dev/null | wc -l) > 1 )) && break
-    done
-    tmux has-session -t _boot 2>/dev/null && tmux kill-session -t _boot
-  ) &!
-}
-ensure_tmux_server
-
 # fnm owns version discovery; the adapter keeps navigation non-interactive.
 source "${${(%):-%x}:A:h}/zsh/node.zsh"
 
@@ -214,10 +191,8 @@ alias ....='cd ../../..'
 [[ -r "${HOMEBREW_PREFIX:-/opt/homebrew}/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" ]] \
   && source "${HOMEBREW_PREFIX:-/opt/homebrew}/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
 
-# Resolve the current palette for shell colors, and follow external theme changes.
+# Resolve the current palette from macOS appearance and refresh between commands.
 _dotdotdot_apply_shell_theme
 typeset -g _DOTDOTDOT_APPLIED_THEME="$DOTFILES_THEME"
 autoload -Uz add-zsh-hook
 add-zsh-hook precmd _dotdotdot_refresh_theme
-autoload -Uz add-zle-hook-widget
-add-zle-hook-widget zle-line-pre-redraw _dotdotdot_refresh_shell_line

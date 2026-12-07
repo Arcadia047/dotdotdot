@@ -177,7 +177,7 @@ return {
 				end,
 				desc = "Close Current Buffer",
 			},
-			-- Visible buffer ordinals match tmux window numbers.
+			-- Visible buffer ordinals match Rex tab numbers.
 			{
 				"<leader>1",
 				function()
@@ -327,6 +327,7 @@ return {
 			{
 				"<leader>sd",
 				function()
+					require("config.rex_resume").stop()
 					require("persistence").stop()
 				end,
 				desc = "Stop Session Saving",
@@ -335,6 +336,7 @@ return {
 		config = function(_, opts)
 			local persistence = require("persistence")
 			persistence.setup(opts)
+			require("config.rex_resume").attach_persistence(persistence)
 			vim.api.nvim_create_autocmd("VimEnter", {
 				once = true,
 				callback = function()

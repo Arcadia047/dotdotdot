@@ -1,6 +1,6 @@
 # Shared machine environment for login and interactive zsh shells.
 # The non-exported guard avoids doing the work twice in one login shell while
-# still allowing every child shell (including new tmux panes) to resolve its
+# still allowing every child shell (including new Rex panes) to resolve its
 # own machine profile.
 if (( ${+_DOTDOTDOT_ENV_LOADED} )); then
   return 0

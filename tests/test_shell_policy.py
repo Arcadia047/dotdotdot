@@ -18,13 +18,12 @@ class ShellPolicy(unittest.TestCase):
                         XDG_CONFIG_HOME=str(self.root/'config'), XDG_CACHE_HOME=str(self.root/'cache'),
                         XDG_STATE_HOME=str(self.root/'state'), XDG_DATA_HOME=str(self.root/'data'),
                         _ZO_DATA_DIR=str(self.root/'zoxide'), FNM_DIR=str(self.root/'fnm'),
-                        TMUX_BOOTSTRAPPED='1', DOTDOTDOT_TEST_REPO=str(REPO))
-        for name in ('TMUX', 'TMUX_PANE', '_DOTDOTDOT_ENV_LOADED', 'FNM_MULTISHELL_PATH',
+                        DOTFILES_THEME_FORCE='dark', DOTDOTDOT_TEST_REPO=str(REPO))
+        for name in ('_DOTDOTDOT_ENV_LOADED', 'FNM_MULTISHELL_PATH',
                      '_DOTDOTDOT_FZF_BASE_OPTS'):
             self.env.pop(name, None)
         config = self.root/'config'
         config.mkdir()
-        (config/'dotfiles-theme').write_text('dark\n')
         (self.root/'.zshrc').write_text('POWERLEVEL9K_DISABLE_CONFIGURATION_WIZARD=true\n'
                                       'source "$DOTDOTDOT_TEST_REPO/.zshrc"\n')
 

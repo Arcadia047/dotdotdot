@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Generate Ghostty-format Rosé Pine themes for Rex from theme/palette.tsv."""
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+PALETTE_PATH = REPO / 'theme/palette.tsv'
+OUTPUT_DIR = REPO / 'rex/themes'
+
+ANSI_ROLES = ('overlay', 'love', 'foam', 'gold', 'pine', 'iris', 'rose', 'text')
+BRIGHT_ROLES = ('subtle', 'love', 'foam', 'gold', 'pine', 'iris', 'rose', 'text')
+
+
+def load_palettes(path=PALETTE_PATH):
+    palettes = {'main': {}, 'dawn': {}}
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith('#'):
+            continue
+        role, main, dawn = line.split()
+        palettes['main'][role] = main
+        palettes['dawn'][role] = dawn
+    return palettes
+
+
+def render_ghostty_theme(colors):
+    lines = [
+        '# Generated from theme/palette.tsv by scripts/generate-rex-themes.',
+    ]
+    for index, role in enumerate(ANSI_ROLES):
+        lines.append(f'palette = {index}={colors[role]}')
+    for offset, role in enumerate(BRIGHT_ROLES):
+        lines.append(f'palette = {offset + 8}={colors[role]}')
+    lines.extend([
+        f'background = {colors["base"]}',
+        f'foreground = {colors["text"]}',
+        f'cursor-color = {colors["text"]}',
+        f'cursor-text = {colors["base"]}',
+        f'selection-background = {colors["highlight_med"]}',
+        f'selection-foreground = {colors["text"]}',
+    ])
+    return '\n'.join(lines) + '\n'
+
+
+def main():
+    palettes = load_palettes()
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    for variant, colors in palettes.items():
+        target = OUTPUT_DIR / f'dotdotdot-rose-pine-{variant}'
+        target.write_text(render_ghostty_theme(colors))
+        print(f'Wrote {target.relative_to(REPO)}')
+
+
+if __name__ == '__main__':
+    main()

@@ -11,13 +11,11 @@ brew_bin=""
 dry_run=0
 install_tools=0
 check_only=0
-omp_workflow=0
 check_failures=0
-check_warnings=0
 
 usage() {
   cat <<'EOF'
-Usage: ./bootstrap.sh [--dry-run] [--install] [--check] [--omp-workflow]
+Usage: ./bootstrap.sh [--dry-run] [--install] [--check]
 
 Links this repository into $HOME and backs up conflicting paths under:
   ~/.dotfiles-backups/<timestamp>/
@@ -25,8 +23,7 @@ Links this repository into $HOME and backs up conflicting paths under:
 Options:
   --dry-run   Show actions without changing the machine
   --install   Install Homebrew when needed, then all declared apps and tools
-  --check     Read-only report for dependencies, links, Java, and submodules
-  --omp-workflow  Opt in to the local OMP work manager for the selected profile
+  --check     Read-only report for dependencies, links, Rex, and Java
   -h, --help  Show this help message
 
 Examples:
@@ -38,9 +35,8 @@ Machine preferences are read from ~/.config/dotdotdot/machine.zsh.
 Copy zsh/machine.example.zsh there to override the default Java version or PATH.
 The optional ~/.config/dotdotdot/Brewfile.local can declare machine-only packages.
 Neither local file is created, linked, or overwritten by bootstrap.
-The tracked theme.conf seeds machine-local ~/.config/dotfiles-theme.
-Use `theme auto` to follow macOS, or `theme light|dark` for a fixed palette.
-Oh My Pi's default profile uses the shared light/dark themes when installed.
+Theme appearance follows macOS system light/dark mode automatically across Rex,
+zsh/Powerlevel10k, and Neovim using palettes from theme/palette.tsv.
 EOF
 }
 
@@ -132,9 +128,6 @@ configure_homebrew() {
 }
 
 install_brew_bundles() {
-  if "$brew_bin" list --cask wezterm >/dev/null 2>&1; then
-    die "Stable WezTerm conflicts with nightly. Run ./scripts/use-wezterm-nightly first."
-  fi
   run "$brew_bin" tap hashicorp/tap
   run "$brew_bin" trust --formula hashicorp/tap/terraform
   run env HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" bundle --no-upgrade --file "$repo_root/Brewfile"
@@ -145,13 +138,6 @@ install_brew_bundles() {
   if [[ -n "${HOMEBREW_PREFIX:-}" && -O "$HOMEBREW_PREFIX/share" ]]; then
     run chmod g-w "$HOMEBREW_PREFIX/share"
   fi
-}
-
-sync_submodules() {
-  command -v git >/dev/null 2>&1 || die "Git is required to initialize tmux plugins."
-  run git -C "$repo_root" submodule init
-  run git -C "$repo_root" submodule sync --recursive
-  run git -C "$repo_root" submodule update --init --recursive
 }
 
 ensure_backup_root() {
@@ -231,107 +217,30 @@ link_item() {
   log "Linked: $target -> $source"
 }
 
+configure_rex() {
+  local rex_bin=""
+  if command -v rex >/dev/null 2>&1; then
+    rex_bin="$(command -v rex)"
+  elif [[ -x "$HOME/.local/bin/rex" ]]; then
+    rex_bin="$HOME/.local/bin/rex"
+  else
+    log "INFO: Rex CLI not found; install Rex.app and its CLI, then rerun bootstrap for terminfo and agent skills."
+    return 0
+  fi
+
+  run "$rex_bin" terminfo setup
+  run "$rex_bin" skill setup
+}
+
 link_dotfiles() {
   link_item "$repo_root/nvim" "$HOME/.config/nvim"
-  link_item "$repo_root/wezterm" "$HOME/.config/wezterm"
+  # Link only init.lua so machine-local Rex files (ssh_config, terminfo-hosts) stay outside Git.
+  link_item "$repo_root/rex/init.lua" "$HOME/.config/rex/init.lua"
   link_item "$repo_root/aerospace" "$HOME/.config/aerospace"
-  link_item "$repo_root/.tmux.conf" "$HOME/.tmux.conf"
-  link_item "$repo_root/.tmux" "$HOME/.tmux"
   link_item "$repo_root/.zprofile" "$HOME/.zprofile"
   link_item "$repo_root/.zshrc" "$HOME/.zshrc"
   link_item "$repo_root/.p10k.zsh" "$HOME/.p10k.zsh"
-  initialize_theme
-  configure_omp_themes
-  if ((omp_workflow)); then configure_omp_workflow; fi
-}
-
-# Manager adoption follows the explicitly selected OMP profile. Appearance setup
-# above deliberately retains its existing default-profile behavior.
-omp_workflow_agent_dir() {
-  local config_name="${PI_CONFIG_DIR:-.omp}"
-  local profile="${OMP_PROFILE-${PI_PROFILE-}}"
-  local agent="${PI_CODING_AGENT_DIR:-}"
-  local base
-  case "$config_name" in
-  /* | *$'\n'* | *$'\r'* | *\\*) die "PI_CONFIG_DIR must be a relative directory under HOME." ;;
-  esac
-  case "/$config_name/" in
-  */../* | */./* | *//*) die "PI_CONFIG_DIR must not contain empty, . or .. path components." ;;
-  esac
-  base="$HOME/$config_name"
-  # OMP trims profile names before applying its lowercase identifier rule.
-  profile="${profile#"${profile%%[![:space:]]*}"}"
-  profile="${profile%"${profile##*[![:space:]]}"}"
-  if [[ -n "$profile" && "$profile" != default ]]; then
-    [[ "$profile" =~ ^[a-z0-9][a-z0-9._-]{0,63}$ && "$profile" != *"." ]] || die "Invalid OMP profile: $profile"
-    case "${profile%%.*}" in
-    con | prn | aux | nul | com[0-9] | lpt[0-9]) die "Invalid reserved OMP profile: $profile" ;;
-    esac
-    printf '%s\n' "$base/profiles/$profile/agent"
-    return
-  fi
-  # A parent's named-profile directory is not a default-profile override.
-  if [[ -n "${PI_PROFILE:-}" && "$agent" == "$base/profiles/$PI_PROFILE/agent" ]]; then agent=""; fi
-  if [[ -n "$agent" ]]; then
-    [[ "$agent" == /* && "$agent" != *$'\n'* && "$agent" != *$'\r'* ]] || die "PI_CODING_AGENT_DIR must be an absolute local directory."
-    printf '%s\n' "$agent"
-  else
-    printf '%s\n' "$base/agent"
-  fi
-}
-
-configure_omp_workflow() {
-  local agent
-  agent="$(omp_workflow_agent_dir)" || return
-  link_item "$repo_root/omp/workflow/index.ts" "$agent/extensions/dotdotdot-work.ts"
-  log "OMP manager: reload OMP, then use /work and /work skills sync for explicit skill setup."
-}
-
-check_omp_workflow() {
-  local agent target
-  agent="$(omp_workflow_agent_dir)" || return
-  target="$agent/extensions/dotdotdot-work.ts"
-  if ((omp_workflow)) || [[ -e "$target" || -L "$target" ]]; then
-    check_command omp
-    check_link "$repo_root/omp/workflow/index.ts" "$target"
-  else
-    log "INFO: optional OMP work manager is not enabled (use --omp-workflow to opt in)"
-  fi
-}
-
-configure_omp_themes() {
-  # Use OMP's CLI for its two appearance slots, preserving all other settings.
-  # An unrelated named profile must not redirect the default-profile setup.
-  if command -v omp >/dev/null 2>&1; then
-    link_item "$repo_root/omp/themes/dotdotdot-rose-pine-main.json" "${PI_CODING_AGENT_DIR:-$HOME/.omp/agent}/themes/dotdotdot-rose-pine-main.json"
-    link_item "$repo_root/omp/themes/dotdotdot-rose-pine-dawn.json" "${PI_CODING_AGENT_DIR:-$HOME/.omp/agent}/themes/dotdotdot-rose-pine-dawn.json"
-    run env -u OMP_PROFILE omp config set theme.light dotdotdot-rose-pine-dawn
-    run env -u OMP_PROFILE omp config set theme.dark dotdotdot-rose-pine-main
-  fi
-}
-
-initialize_theme() {
-  local file="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles-theme"
-  local mode
-  if [[ -r "$file" ]]; then
-    mode="$(cat "$file")"
-  else
-    mode="$(cat "$repo_root/theme.conf")"
-  fi
-  [[ "$mode" == auto || "$mode" == dark || "$mode" == light ]] || die "Invalid theme in $file; expected auto, dark, or light."
-  if [[ -f "$file" && ! -L "$file" ]]; then
-    log "Already initialized: $file ($mode)"
-    return
-  fi
-  if [[ -e "$file" || -L "$file" ]]; then
-    backup_item "$file"
-  fi
-  run mkdir -p "$(dirname "$file")"
-  if ((dry_run)); then
-    log "[dry-run] initialize machine-local theme $file ($mode)"
-  else
-    printf '%s\n' "$mode" >"$file"
-  fi
+  configure_rex
 }
 
 # Use exactly Neovim's resolver, with the same machine profile. No plugins,
@@ -392,21 +301,6 @@ check_ok() {
   log "OK: $*"
 }
 
-check_omp_themes() {
-  local slot variant actual
-  command -v omp >/dev/null 2>&1 || return 0
-  for slot in light dark; do
-    if [[ "$slot" == light ]]; then variant=dawn; else variant=main; fi
-    check_link "$repo_root/omp/themes/dotdotdot-rose-pine-$variant.json" "${PI_CODING_AGENT_DIR:-$HOME/.omp/agent}/themes/dotdotdot-rose-pine-$variant.json"
-    actual="$(env -u OMP_PROFILE omp config get "theme.$slot" 2>/dev/null)" || actual=""
-    if [[ "$actual" == "dotdotdot-rose-pine-$variant" ]]; then
-      check_ok "OMP theme.$slot ($actual)"
-    else
-      check_bad "OMP theme.$slot (run bootstrap to select dotdotdot-rose-pine-$variant)"
-    fi
-  done
-}
-
 check_bad() {
   log "MISSING: $*"
   check_failures=$((check_failures + 1))
@@ -441,27 +335,46 @@ check_link() {
   fi
 }
 
-check_submodules() {
-  local status dirty
-  if ! status="$(git -C "$repo_root" submodule status --recursive 2>/dev/null)"; then
-    check_bad "tmux submodule metadata"
-    return
+check_rex() {
+  local json_output
+  check_file "Rex application" "/Applications/Rex.app"
+  if ! command -v rex >/dev/null 2>&1; then
+    return 0
   fi
-  if printf '%s\n' "$status" | grep -Eq '^[-+U]'; then
-    check_bad "tmux submodules are uninitialized, conflicted, or not at their pinned revisions"
+  if REX_CONFIG="$repo_root/rex/init.lua" rex config check >/dev/null 2>&1; then
+    check_ok "Rex config ($repo_root/rex/init.lua)"
   else
-    check_ok "tmux submodule revisions"
+    check_bad "Rex config check failed ($repo_root/rex/init.lua)"
   fi
-  # The foreach body is evaluated by Git in each submodule.
-  # shellcheck disable=SC2016
-  dirty="$(git -C "$repo_root" submodule foreach --quiet --recursive 'test -z "$(git status --porcelain)" || printf "%s\n" "$displaypath"')" || {
-    check_bad "tmux submodule worktree inspection"
-    return
-  }
-  if [[ -n "$dirty" ]]; then
-    log "WARN: local changes in tmux submodules (preserved):"
-    log "$dirty"
-    check_warnings=$((check_warnings + 1))
+  if json_output="$(rex terminfo status --json 2>/dev/null)" && python3 -c '
+import json, sys
+data = json.loads(sys.stdin.read())
+ok = (
+    data.get("term") == "xterm-rex"
+    and data.get("downgrade_in_effect") is True
+    and not data.get("errors")
+)
+sys.exit(0 if ok else 1)
+' <<<"$json_output" 2>/dev/null; then
+    check_ok "xterm-rex terminfo and SSH guard"
+  else
+    check_bad "xterm-rex terminfo (run: rex terminfo setup)"
+  fi
+  if json_output="$(rex skill status --json 2>/dev/null)" && python3 -c '
+import json, sys
+data = json.loads(sys.stdin.read())
+harnesses = [h for h in data.get("harnesses") or [] if h.get("detected")]
+if not harnesses:
+    sys.exit(0)
+for harness in harnesses:
+    for item in harness.get("items") or []:
+        if item.get("state") not in ("current", "unsupported"):
+            sys.exit(1)
+sys.exit(0)
+' <<<"$json_output" 2>/dev/null; then
+    check_ok "Rex agent skills"
+  else
+    check_bad "Rex agent skills (run: rex skill setup)"
   fi
 }
 
@@ -471,17 +384,6 @@ check_java() {
     check_ok "$details"
   else
     check_bad "Java runtime selection: $details"
-  fi
-}
-
-check_theme() {
-  local file="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles-theme"
-  local selection
-  selection="$(cat "$file" 2>/dev/null)" || selection=''
-  if [[ -f "$file" && ! -L "$file" ]] && [[ "$selection" == auto || "$selection" == dark || "$selection" == light ]]; then
-    check_ok "machine-local theme ($file)"
-  else
-    check_bad "machine-local theme ($file); run bootstrap to initialize or migrate the old symlink"
   fi
 }
 
@@ -524,23 +426,18 @@ check_installation() {
   done
   export PATH
 
-  for command_name in aerospace brew clang cmake codelldb coursier debugpy-adapter detekt direnv dlv fd fnm fzf git go intellij-server java js-debug-adapter kotlin kotlin-debug-adapter kotlinc ktlint lazygit lua make mvn node npm nvim psql python3 rg scala-cli shellcheck sqlite3 terraform terraform-ls tflint tmux wezterm zoxide zsh; do
+  for command_name in aerospace brew clang cmake codelldb coursier debugpy-adapter detekt direnv dlv fd fnm fzf git go intellij-server java js-debug-adapter kotlin kotlin-debug-adapter kotlinc ktlint lazygit lua make mvn node npm nvim psql python3 rex rg scala-cli shellcheck sqlite3 terraform terraform-ls tflint zoxide zsh; do
     check_command "$command_name"
   done
 
   check_link "$repo_root/nvim" "$HOME/.config/nvim"
-  check_link "$repo_root/wezterm" "$HOME/.config/wezterm"
+  check_link "$repo_root/rex/init.lua" "$HOME/.config/rex/init.lua"
   check_link "$repo_root/aerospace" "$HOME/.config/aerospace"
-  check_link "$repo_root/.tmux.conf" "$HOME/.tmux.conf"
-  check_link "$repo_root/.tmux" "$HOME/.tmux"
   check_link "$repo_root/.zprofile" "$HOME/.zprofile"
   check_link "$repo_root/.zshrc" "$HOME/.zshrc"
   check_link "$repo_root/.p10k.zsh" "$HOME/.p10k.zsh"
-  check_theme
-  check_omp_themes
-  check_omp_workflow
+  check_rex
 
-  check_submodules
   check_java
   check_metals
   check_file "Java debug adapter bundle" "${XDG_DATA_HOME:-$HOME/.local/share}/nvim/mason/share/java-debug-adapter/com.microsoft.java.debug.plugin.jar"
@@ -567,7 +464,7 @@ check_installation() {
   if ((check_failures > 0)); then
     die "$check_failures installation check(s) failed."
   fi
-  log "Installation checks passed ($check_warnings warning(s))."
+  log "Installation checks passed."
 }
 
 main() {
@@ -578,9 +475,6 @@ main() {
       ;;
     --install)
       install_tools=1
-      ;;
-    --omp-workflow)
-      omp_workflow=1
       ;;
     --check)
       check_only=1
@@ -614,7 +508,6 @@ main() {
     install_brew_bundles
   fi
 
-  sync_submodules
   link_dotfiles
 
   if ((install_tools)); then

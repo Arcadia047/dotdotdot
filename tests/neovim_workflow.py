@@ -55,7 +55,6 @@ def main():
         config = root / "config"
         config.mkdir()
         (config / "nvim").symlink_to(REPO / "nvim")
-        (config / "dotfiles-theme").write_text("dark\n")
         data = root / "data/nvim"
         data.mkdir(parents=True)
         for name in ("lazy", "mason", "site"):
@@ -64,8 +63,9 @@ def main():
         env = dict(os.environ, XDG_CONFIG_HOME=str(config), XDG_DATA_HOME=str(root / "data"),
                    XDG_STATE_HOME=str(root / "state"), XDG_CACHE_HOME=str(root / "cache"),
                    NVIM_LOG_FILE=str(root / "nvim.log"), TERM="xterm-256color",
+                   DOTFILES_THEME_FORCE="dark",
                    GOCACHE=str(root / "go-cache"), GOPATH=str(root / "go-path"))
-        for name in ("NVIM", "NVIM_LISTEN_ADDRESS", "NVIM_APPNAME", "TMUX", "TMUX_PANE"):
+        for name in ("NVIM", "NVIM_LISTEN_ADDRESS", "NVIM_APPNAME"):
             env.pop(name, None)
         socket = root / "editor.sock"
         master, slave = pty.openpty()

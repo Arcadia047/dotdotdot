@@ -70,7 +70,7 @@ return {
 						return cmp.show({ providers = { "snippets" } })
 					end,
 				},
-				["<C-k>"] = false, -- Reserved for tmux task switching; signature help opens automatically.
+				["<C-k>"] = false, -- Reserved for Rex task switching; signature help opens automatically.
 				["<Tab>"] = { "snippet_forward", "select_next", "fallback" },
 				["<S-Tab>"] = { "snippet_backward", "select_prev", "fallback" },
 				["<CR>"] = { "accept", "fallback" },

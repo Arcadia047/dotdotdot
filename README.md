@@ -1,6 +1,6 @@
 # dotdotdot
 
-A hand-owned Apple Silicon macOS development environment: AeroSpace → WezTerm → tmux → Neovim. Stability and discoverability lead; tmux owns persistent terminals, Neovim owns source-code work, and VS Code remains the rich-notebook exception. Keep local preferences and credentials outside Git.
+A hand-owned Apple Silicon macOS development environment: AeroSpace → Rex → Neovim. Stability and discoverability lead; Rex owns terminal emulation and persistent multiplexing, Neovim owns source-code work, and VS Code remains the rich-notebook exception. Keep local preferences and credentials outside Git.
 
 [Keybindings](KEYBINDINGS.md) · [First-use language tools](LANGUAGE_TOOLS.md) · [Design and historical acceptance](DEVELOPMENT_ENVIRONMENT_PLAN.md) · [Language research](LANGUAGE_TOOLING_RESEARCH.md)
 
@@ -13,45 +13,21 @@ A hand-owned Apple Silicon macOS development environment: AeroSpace → WezTerm 
 ./bootstrap.sh --check
 ```
 
-Bootstrap backs up conflicting paths before linking. It seeds a **regular machine-local** `${XDG_CONFIG_HOME:-~/.config}/dotfiles-theme` from `theme.conf`. On existing installations it backs up the old symlink and preserves its selected mode. Running bootstrap twice leaves links and theme state unchanged.
+Bootstrap backs up conflicting paths before linking. It links `~/.config/rex/init.lua` individually (leaving machine-local Rex files like `ssh_config` and `terminfo-hosts` outside Git) and runs `rex terminfo setup` and `rex skill setup` when `rex` is installed. Running bootstrap twice leaves links unchanged.
 
-`./scripts/check` runs syntax/style checks and disposable-home regression tests for navigation, Java selection, theme migration/switching, bootstrap idempotence, and submodule reporting. It needs Python, Neovim, ShellCheck, StyLua, and shfmt (Brewfile plus Mason). It does not run project code or affect live sessions.
+`./scripts/check` runs syntax/style checks and disposable-home regression tests for Rex `init.lua` bindings (`rex config check`), Neovim OSC 7577 resume signing, Ghostty palette parity, Java selection, shell theme refresh, and bootstrap idempotence. It needs Python, Neovim, ShellCheck, StyLua, and shfmt (Brewfile plus Mason). It does not run project code or affect live sessions.
 
-`./bootstrap.sh --check` inspects this machine's commands, package declarations, links, theme state, Java selection, and pinned submodules. Uninitialized/conflicted/wrong-revision submodules fail; local submodule edits are reported as warnings and preserved. A successful doctor establishes installation state, not GUI key delivery or language-server/debugger acceptance.
+`./bootstrap.sh --check` inspects this machine's commands, package declarations, links, Rex config/terminfo/skills, and Java selection. A successful doctor establishes installation state, not GUI key delivery or language-server/debugger acceptance.
 
-## WezTerm nightly and navigation
+## Rex terminal and multiplexing
 
-The Brewfile selects `wezterm@nightly`. To migrate an existing stable installation:
+Rex replaces both WezTerm and tmux with a native macOS client (`libghostty` renderer) backed by the persistent Rex Server:
 
-```sh
-./scripts/use-wezterm-nightly
-```
+- **Hybrid keybindings (`rex/init.lua`):** `Ctrl-h/l` cycles Neovim file buffers (unbound in Rex); `Ctrl-k/j` and `Shift-Left/Right` switch Rex tabs from Neovim, shells, or pickers; `Ctrl-a` preserves tmux-style splits, non-wrapping focus (`h/j/k/l`), pane moves (`H/J/K/L`), exclusive resize mode (`r`), copy mode (`[`), and cwd-aware new tabs (`c` via the `new_task` action) alongside native macOS `Cmd` shortcuts (`Cmd-T`, `Cmd-W`, `Cmd-D`, `Cmd-1…9`, `Cmd-Shift-P`, `Cmd-Z` Undo Close). See [keybindings](KEYBINDINGS.md).
+- **Session & Neovim resume:** Rex Server persists sessions, tabs, panes, working directories, and ~64 MiB scrollback across app closes and server restarts. `nvim/lua/config/rex_resume.lua` hooks `persistence.nvim` (`SessionWritePost`, `FocusLost`, and debounced `BufWritePost`) to sign and emit `OSC 7577` resume reports, trusted by `resume.trust.nvim` in `rex/init.lua` strictly under `~/.local/state/nvim/sessions`.
+- **Terminfo & agent integration:** `rex terminfo setup` installs `xterm-rex` and an SSH downgrade guard (`TERM=xterm-256color` for hosts without `xterm-rex`). `rex skill setup` maintains `~/.agents/skills/rex` and `~/.claude/skills/rex` so coding agents (including Antigravity, Claude Code, and Codex) can control Rex via `$REX_BLOCK`.
 
-The helper downloads nightly first, replaces the stable cask without removing preferences, and reinstalls stable if nightly installation fails. Existing WezTerm processes keep their old executable; save terminal-only work and relaunch WezTerm when ready. tmux sessions live independently of the terminal app.
-
-WezTerm uses native Metal (`front_end = "WebGpu"`) and disables its macOS window shadow while retaining the title bar and resizing. A controlled live test isolated the idle WindowServer GPU spike to shadows: about 53–56% with shadows enabled versus 2% disabled, at unchanged 120 Hz. Metal alone did not fix it. See [diagnosis and evidence](docs/wezterm-windowserver-gpu.md). Renderer changes require relaunching the GUI; tmux sessions persist independently.
-
-Nightly updates are deliberate:
-
-```sh
-brew upgrade --cask wezterm@nightly --greedy-latest
-wezterm --version
-```
-
-[Upstream Homebrew instructions](https://wezterm.org/install/macos.html#homebrew). The nightly cask uses `latest`, so the installed build shown by `wezterm --version` is the useful version record.
-
-- `Ctrl-h/l` cycles Neovim file buffers, including from Neo-tree. No split is needed.
-- `Ctrl-k/j` switches previous/next tmux windows from Neovim, shells, or pickers. `Shift-Left/Right` remains an alias; `[b` / `]b` remains a buffer alias.
-- WezTerm's explicit host whitelist leaves terminal navigation alone. `Cmd-Shift-P` opens its command palette; `Cmd-T/W/N` and `Cmd-1…9` are no-ops.
-- `Ctrl-a h/j/k/l` always selects a local tmux pane; `Space w h/j/k/l` stays inside Neovim. See [keybindings](KEYBINDINGS.md) for mode exceptions and literal shell keys.
-
-Run the full navigation acceptance separately (requires tmux and installed Neovim plugins):
-
-```sh
-python3 tests/navigation.py
-```
-
-It sends real key bytes through a PTY attached to a private tmux server and the full editor configuration, with temporary editor state. This exercises key dispatch rather than calling navigation commands directly. It does not test macOS hardware event delivery or a remote SSH server.
+Apply changes to `rex/init.lua` with `rex config reload` (or `Ctrl-a R`).
 
 ## Terminal copying
 
@@ -64,22 +40,10 @@ Native explicit register commands such as `"+dd` and `"add` remain available. Se
 [keybindings](KEYBINDINGS.md#mouse-selection-and-clipboard) for the full behavior.
 `tests/registers.lua` checks real editor commands with an in-memory clipboard
 provider, preserving the real macOS clipboard.
-`tests/navigation.py` also sends the clipboard bindings through a private tmux
-PTY into the full installed Neovim configuration with a disposable provider.
-Verified on 2026-10-08: the repository gate, full tmux/Neovim navigation and
-clipboard acceptance (including bracketed host paste), seven tmux copy-mode
-checks, and installed WezTerm config parsing passed. Native macOS clipboard
-contents were left untouched; hardware `Cmd-C/V` gestures were not exercised.
 
-Mouse-drag terminal output, release, then press `y` or Enter to copy and exit
-tmux copy mode. `Cmd-V` then pastes into the application. `.tmux/copy.conf`
-refreshes the selected range at mouse release; otherwise a fast drag can copy
-only the first one or two characters. It preserves rectangular selection too.
-
-`python3 tests/clipboard.py` verifies seven cases through a private tmux PTY and
-captures OSC 52 clipboard messages without touching the system clipboard. The
-old configuration reproduced a two-character copy; the fixed configuration
-passes fast, reverse, multiline, rectangle, keyboard, and immediate-paste checks.
+In Rex, select text with the mouse and press `Cmd-C`, or enter native keyboard
+copy mode with `Ctrl-a [` (`Shift-Cmd-C`), press `v` to select, and press `y` to
+yank and exit.
 
 ## Shell workflow
 
@@ -121,7 +85,7 @@ succeeds. direnv continues to own trusted project environment variables.
 Run `python3 tests/shell_completion.py` and `python3 tests/shell_workflow.py`
 for real-key acceptance with installed plugins and disposable state. The repository
 checks also cover completion-cache freshness and offline fnm activation.
-After updating, run `source ~/.zshrc` in existing shells or open a new tmux window.
+After updating, run `source ~/.zshrc` in existing shells or open a new Rex tab.
 Reload restores native `cd`, resets Tab/Ctrl-F, and replaces the old interactive
 Node hook. No installed package needs to be removed.
 
@@ -139,117 +103,37 @@ For a Java 17 project with jdtls on Java 25, install both JDKs and export the tw
 
 ## Theme state
 
-WezTerm uses `Maple Mono NL NFM`, with mono-width Nerd Font symbols and no
-ligatures. Install it with `brew install --cask font-maple-mono-nl-nf` (also in
-the Brewfile). `wezterm ls-fonts` should show the NFM font file as primary.
+Rex uses `Maple Mono NL NFM` at 20pt, with mono-width Nerd Font symbols and
+ligatures disabled (`brew install --cask font-maple-mono-nl-nf`, in `Brewfile`).
 
-Automatic mode follows macOS appearance: Rosé Pine Dawn in light mode and
-Rosé Pine main in dark mode across WezTerm, tmux, Powerlevel10k, shell
-highlighting/suggestions, fzf, and Neovim (including its buffer tabs).
-The official [Rosé Pine roles](https://rosepinetheme.com/palette/) are stored in
-`theme/palette.tsv`: main is the dark column, Dawn is the light column.
-WezTerm, tmux, zsh/Powerlevel10k, and Neovim read these roles directly.
-Both packaged OMP themes are checked against them by `tests/test_palette.py`.
-WezTerm explicitly overrides its bundled schemes: their Dawn text and invisible
-selection background differ from this shared palette. It also colors host tabs,
-selection/search/copy highlights, command/character pickers, and window-frame
-fields. macOS still owns the native titlebar material and window buttons.
+Appearance follows macOS light/dark mode automatically across Rex,
+Powerlevel10k, shell highlighting/suggestions, fzf, and Neovim (including its
+buffer tabs). The official [Rosé Pine roles](https://rosepinetheme.com/palette/)
+are stored in `theme/palette.tsv`: main is the dark column, Dawn is the light
+column.
 
-ANSI indexes 0–7 map to overlay, love, foam, gold, pine, iris, rose, and text;
-8–15 repeat those roles with subtle for bright black. Bold does not change a
-WezTerm color to another ANSI slot. Neovim uses the same mapping for new terminal
-buffers. Its native terminal API snapshots ANSI colors at `TermOpen`, so existing
-terminal jobs retain their opening ANSI palette; reopen their terminal after a
-mode change if needed. Existing task processes are preserved.
-
-Tab completion inherits the same fzf palette. Tmux retains filled number/name
-blocks for each window, with a stronger accent for the active window. Neovim's
-Mason headers, database connection indicators, debugger highlights, file-tree
-backgrounds, floating panels, and buffer tabs also follow the selected palette.
-File-type icons retain the installed devicons light/dark brand colors; their
-colors are intentionally separate from syntax and UI roles.
-`theme auto` enables system following; `theme light` and `theme dark` select a
-fixed palette until auto is enabled again. `theme` shows the current selection
-and, in auto mode, the resolved appearance. The shell prompt remains Powerlevel10k;
-`omp` refers to the optional Oh My Pi coding harness.
-
-The machine-local `dotfiles-theme` file is the selection authority (`auto`,
-`light`, or `dark`). WezTerm watches it and uses its native appearance-change
-event to publish macOS changes to `dotfiles-theme-system`, a derived cache
-shared with the other components. That cache has no effect on manual selections.
-WezTerm refreshes existing tmux sessions and their environments on each auto
-transition. Tmux resolves its startup environment from shared state and excludes
-theme variables from client environment imports, so an older shell cannot
-replace the selected mode when creating or attaching a session.
-Tmux also sets explicit foreground/background/cursor defaults and resets retained
-OSC 10/11/12 overrides through every pane’s output TTY, including hidden windows
-and full-screen applications. Background queries therefore follow the selected
-palette even when an attached client still has cached colors from the old mode.
-Neovim checks the shared mode once a second and on focus; shell
-colors and the prompt refresh at the next prompt or editing redraw. Ordinary
-arguments and paths inherit the terminal foreground, so they remain readable
-even if appearance changes while the shell is idle with a pending command.
-Keep WezTerm running for live
-system following. The commands replace state files atomically and never modify
-the checkout. A valid selection overrides inherited `DOTFILES_THEME`; the
-environment remains a fallback when the selection file is missing or invalid.
-
-`theme.conf` is the tracked first-install default (`auto`), not mutable session
-state. Existing valid machine-local selections are preserved by bootstrap;
-run `theme auto` to opt an existing installation into system following. The
-old theme symlink is retained in `~/.dotfiles-backups/<timestamp>/` during migration.
-
-### Oh My Pi
-
-Oh My Pi manages its own config/auth/sessions. Its native appearance detector
-follows the terminal background; `COLORFGBG` provides the matching startup
-fallback in WezTerm, tmux, and new shell processes. When `omp` is installed,
-bootstrap links the shared main and Dawn themes and selects both slots using
-OMP’s CLI. It preserves other settings, credentials, and sessions. The equivalent
-commands are:
-
-```sh
-omp config set theme.light dotdotdot-rose-pine-dawn
-omp config set theme.dark dotdotdot-rose-pine-main
-```
-
-Run `python3 tests/omp_themes.py` to verify both themes with the installed OMP
-renderer in disposable offline sessions.
-
-The tracked themes live in `omp/themes/` and cover the OMP 18.4.1 theme
-schema, including tool panels, Markdown/code, and the status line. See
-[omp/README.md](omp/README.md) for provenance and profile details. A running
-harness can adopt the slots through `/settings`; new launches read them from
-config. New shells/editors load the updated configuration; existing shells
-need `source ~/.zshrc`, and existing editors need to reload the theme plugin or
-restart after saving their buffers.
-
-For images inside WezTerm + tmux, the shell's `omp` launcher selects native
-SIXEL when the server and attached client support it. Tmux then owns image
-clipping and redraw during scrolling, window switches and pane resizing. This
-avoids OMP's cursor-based Kitty passthrough scattering fragments across the pane
-or status bar. Explicit protocol overrides win. Existing shells need
-`source ~/.zshrc` and a fresh OMP launch; `command omp` bypasses the adapter.
-Run `python3 tests/terminal_images.py --stream` after image-rendering changes, then check
-the native display. See [image diagnosis](docs/omp-terminal-images.md) for the
-reproduction, limits and acceptance steps.
-
-The tmux theme is loaded explicitly from the pinned Rosé Pine submodule before
-TPM loads session plugins. The legacy Catppuccin submodule is retained unused;
-TPM's repository-name mapping would otherwise confuse these two `tmux` repos.
+- **Rex:** `scripts/generate-rex-themes` generates Ghostty-format themes
+  (`rex/themes/dotdotdot-rose-pine-main` and `dotdotdot-rose-pine-dawn`) from
+  `theme/palette.tsv`, verified by `tests/test_palette.py`. Import them into Rex
+  with `client.theme.import` and keep Rex Color Scheme set to `auto`.
+- **zsh / Powerlevel10k / fzf:** `zsh/theme.zsh` queries macOS appearance and
+  refreshes shell colors and Powerlevel10k on `precmd` (between commands).
+- **Neovim:** `nvim/lua/config/theme.lua` queries macOS appearance on startup,
+  `FocusGained`, and debounced `CursorHold` (no state files or polling timers).
+  ANSI indexes 0–7 map to overlay, love, foam, gold, pine, iris, rose, and text;
+  8–15 repeat those roles with subtle for bright black.
 
 ## Verify changes and updates
 
 1. Run `./scripts/check`, then `./bootstrap.sh --check`.
-2. Check `wezterm --version` and `wezterm show-keys --lua` after a terminal update.
-3. Run `python3 tests/navigation.py`. In WezTerm verify `Cmd-T/W` do nothing, `Cmd-Shift-P` opens the palette, and `Ctrl-T` still opens shell fzf. Test `Alt-r` resize mode and Escape on the desktop.
-4. Run `python3 tests/terminal_colors.py` for OSC foreground/background/cursor replies across manual/auto switches, hidden panes, full-screen exit, and new windows. Run `python3 tests/theme_palette.py` for real installed WezTerm font/config parsing and Neovim plugin palette checks (including focused auto transitions and manual overrides). Run `python3 tests/shell_completion.py` for real-key completion and pending-command theme checks, and `python3 tests/tmux_theme.py` for private-server palette and stale-client environment checks. In `theme auto`, change macOS appearance and check WezTerm, tmux, Neovim, and OMP; shell colors refresh at the next prompt or keystroke. Check that `theme light` / `theme dark` stay fixed through system changes, then return to `theme auto`. Switching must leave `git diff -- theme.conf wezterm/wezterm.lua` unchanged.
-5. Run `python3 tests/neovim_workflow.py` after editor workflow changes. It uses a private PTY and real installed plugins/LSPs with temporary fixtures/state. Automatic completion suggests open project names; `Ctrl-Space` requests broader LSP results and `Ctrl-x Ctrl-s` requests snippets. `Space r r` saves pending files in the current project before running. See [keybindings](KEYBINDINGS.md#neovim-completion-and-running).
-6. Open a Java project and check the attached jdtls client's `cmd_env.JAVA_HOME`, project runtime, completion, and a main-class debugger session. Repeat language acceptance only for tooling changed by an update.
+2. Check `rex version`, `rex config check`, `rex keymap`, and `rex terminfo status` after a Rex update.
+3. Run `python3 tests/theme_palette.py` for Rex Ghostty theme parity and installed Neovim plugin palette checks. Run `python3 tests/shell_completion.py` and `python3 tests/shell_workflow.py` for real-key shell completion, `precmd` theme transitions, and history checks.
+4. Run `python3 tests/neovim_workflow.py` after editor workflow changes. It uses a private PTY and real installed plugins/LSPs with temporary fixtures/state. Automatic completion suggests open project names; `Ctrl-Space` requests broader LSP results and `Ctrl-x Ctrl-s` requests snippets. `Space r r` saves pending files in the current project before running. See [keybindings](KEYBINDINGS.md#neovim-completion-and-running).
+5. Open a Java project and check the attached jdtls client's `cmd_env.JAVA_HOME`, project runtime, completion, and a main-class debugger session. Repeat language acceptance only for tooling changed by an update.
 
-Use `./scripts/benchmark-startup` for repeated shell/editor startup measurements. It redirects transient state to a temporary directory, skips tmux auto-start, and preserves installed plugin data. Caches are warmed in the temporary directory. The shell measurement excludes machine-local interactive overrides; the report names that boundary. Compare medians on the same machine before considering performance changes.
+Use `./scripts/benchmark-startup` for repeated shell/editor startup measurements. It redirects transient state to a temporary directory and preserves installed plugin data. Caches are warmed in the temporary directory. The shell measurement excludes machine-local interactive overrides; the report names that boundary. Compare medians on the same machine before considering performance changes.
 
-Plugin commits are recorded in `nvim/lazy-lock.json` and tmux submodules. Homebrew and Mason tool versions are not fully locked; installation consistency is not a promise of byte-for-byte reproducibility. Review upgrades intentionally and record the actual build plus acceptance results. Dated results in the design document describe earlier versions.
+Plugin commits are recorded in `nvim/lazy-lock.json`. Homebrew and Mason tool versions are not fully locked; installation consistency is not a promise of byte-for-byte reproducibility. Review upgrades intentionally and record the actual build plus acceptance results. Dated results in the design document describe earlier versions.
 
 ## Palette consistency repair — 2026-10-08
 

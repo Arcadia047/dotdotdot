@@ -56,23 +56,9 @@ local function verify(mode)
 	print("PASS installed Neovim " .. mode .. " core, completion, Mason, tree, finder, tasks, debugger, help and ANSI")
 end
 
-local config = vim.env.XDG_CONFIG_HOME
 for _, mode in ipairs({ "light", "dark", "light" }) do
-	vim.fn.writefile({ mode }, config .. "/theme-next")
-	assert(vim.uv.fs_rename(config .. "/theme-next", config .. "/dotfiles-theme-system"))
-	assert(
-		vim.wait(2200, function()
-			return vim.o.background == mode
-		end),
-		"focused editor failed to follow " .. mode
-	)
+	vim.env.DOTFILES_THEME_FORCE = mode
+	vim.api.nvim_exec_autocmds("FocusGained", {})
 	verify(mode)
 end
--- A manual selection wins even as the system cache changes.
-vim.fn.writefile({ "dark" }, config .. "/dotfiles-theme")
-vim.api.nvim_exec_autocmds("FocusGained", {})
-verify("dark")
-vim.fn.writefile({ "light" }, config .. "/dotfiles-theme-system")
-vim.api.nvim_exec_autocmds("FocusGained", {})
-verify("dark")
 vim.cmd("qa!")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Warm startup baseline; temporary shell state, no tmux boot or local overrides."""
+"""Warm startup baseline; temporary shell state, no local overrides."""
 import os
 from pathlib import Path
 import shutil
@@ -18,16 +18,13 @@ with tempfile.TemporaryDirectory(prefix='dotdotdot-startup-') as directory:
     if (actual_config/'dotdotdot/machine.zsh').is_file():
         (config/'dotdotdot').mkdir()
         (config/'dotdotdot/machine.zsh').symlink_to(actual_config/'dotdotdot/machine.zsh')
-    theme = actual_config/'dotfiles-theme'
-    (config/'dotfiles-theme').write_text(theme.read_text() if theme.is_file() else 'dark\n')
     (root/'.zshrc').write_text('source "$DOTDOTDOT_BENCH_REPO/.zshrc"\n')
     env = os.environ.copy()
     env.update(ZDOTDIR=str(root), XDG_CONFIG_HOME=str(config), XDG_CACHE_HOME=str(root/'cache'),
                XDG_STATE_HOME=str(root/'state'), XDG_RUNTIME_DIR=str(root/'run'),
-               NVIM_LOG_FILE=str(root/'nvim.log'), TMUX_BOOTSTRAPPED='1',
-               DOTDOTDOT_BENCH_REPO=str(repo))
+               NVIM_LOG_FILE=str(root/'nvim.log'), DOTDOTDOT_BENCH_REPO=str(repo))
     for label, command in (
-        ('zsh interactive (no tmux boot or local.zsh)', ['/bin/zsh', '-dic', 'exit']),
+        ('zsh interactive (no local.zsh)', ['/bin/zsh', '-dic', 'exit']),
         ('Neovim configured headless', [shutil.which('nvim'), '--headless', '-n', '-i', 'NONE',
           '+lua if vim.v.errmsg ~= "" then vim.cmd("cquit") end', '+qa']),
     ):

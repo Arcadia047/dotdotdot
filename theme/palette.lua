@@ -1,4 +1,4 @@
--- Plain Lua so both WezTerm and Neovim read the same role and ANSI definitions.
+-- Plain Lua so Neovim reads the shared role and ANSI definitions.
 return function(file_path)
 	local M = {}
 

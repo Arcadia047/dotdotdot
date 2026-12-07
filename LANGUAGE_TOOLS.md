@@ -88,9 +88,8 @@ Neo-tree target an editing window and preserve the tree.
 
 - `./scripts/check`: deterministic installation-event tests cover duplicate
   requests, existing tools, installs initiated elsewhere, failures, manual retry,
-  and enabling a server independently of a formatter failure.
-- `python3 tests/navigation.py`: real PTY → tmux → Neovim tests include the
-  visible Which-key buffer menu in Neo-tree.
+  and enabling a server independently of a formatter failure, plus Rex keymap
+  and Neovim register/project checks.
 - `python3 tests/neovim_workflow.py`: real PTY and installed language-server
   acceptance for Ruff actions, project completion boundaries, manual snippets,
   native HTML/CSS/JSON launchers, action previews, rename → save-project → run,

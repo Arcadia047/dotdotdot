@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real-key workflow checks in disposable shells and a private tmux server."""
+"""Real-key workflow checks in disposable shells."""
 import fcntl
 import json
 import os
@@ -27,7 +27,6 @@ class Shell:
         self.home.mkdir()
         config = self.home/'config'
         config.mkdir()
-        (config/'dotfiles-theme').write_text('dark\n')
         (self.home/'.p10k.zsh').symlink_to(REPO/'.p10k.zsh')
         self.snapshot_file = self.home/'snapshot'
         self.output = bytearray()
@@ -36,9 +35,9 @@ class Shell:
                         XDG_STATE_HOME=str(shared_state or self.home/'state'),
                         XDG_DATA_HOME=str(self.home/'data'), _ZO_DATA_DIR=str(self.home/'zoxide'),
                         FNM_DIR=os.environ.get('FNM_DIR', str(Path.home()/'.local/share/fnm')),
-                        TMUX_BOOTSTRAPPED='1',
+                        DOTFILES_THEME_FORCE='dark',
                         DOTDOTDOT_TEST_REPO=str(REPO), TERM='xterm-256color', COLORTERM='truecolor')
-        for key in ('TMUX', 'TMUX_PANE', '_DOTDOTDOT_ENV_LOADED', '_DOTDOTDOT_FZF_BASE_OPTS',
+        for key in ('_DOTDOTDOT_ENV_LOADED', '_DOTDOTDOT_FZF_BASE_OPTS',
                     'FNM_MULTISHELL_PATH'):
             self.env.pop(key, None)
         import shlex
@@ -102,78 +101,6 @@ bindkey '^X^S' .reset-prompt
         os.kill(self.pid, signal.SIGHUP)
         os.close(self.master)
         os.waitpid(self.pid, 0)
-
-
-def private_tmux(shell, project):
-    import shlex
-    socket = str(shell.home/'tmux.sock')
-    config = shell.home/'tmux.conf'
-    config.write_text('set -g default-shell /bin/zsh\n'
-                      'set -g default-command "/bin/zsh -d -i"\n'
-                      'set -g default-terminal tmux-256color\nset -g status off\n'
-                      'source-file ' + shlex.quote(str(REPO/'.tmux/navigation.conf')) + '\n')
-
-    def tmux(*args):
-        return subprocess.check_output(['tmux', '-S', socket, *args], env=shell.env,
-                                       text=True, stderr=subprocess.STDOUT, timeout=10).strip()
-
-    master = pid = None
-    try:
-        tmux('-f', str(config), 'new-session', '-d', '-s', 'qa', '-x', '130', '-y', '35',
-             '-c', str(project))
-        tmux('new-window', '-d', '-t', 'qa', '-c', str(project))
-        pid, master = pty.fork()
-        if pid == 0:
-            os.execvpe('tmux', ['tmux', '-S', socket, 'attach-session', '-t', 'qa'], shell.env)
-        fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack('HHHH', 35, 130, 0, 0))
-
-        def press(keys, pause=0.3):
-            os.write(master, keys.encode() if isinstance(keys, str) else keys)
-            deadline = time.monotonic() + pause
-            while time.monotonic() < deadline:
-                if select.select([master], [], [], 0.03)[0]:
-                    os.read(master, 65536)
-
-        def capture():
-            press(b'', 0.05)
-            assert shell.snapshot_file.exists(), 'Private tmux capture must reach zsh'
-            return shell.snapshot_file.read_bytes().decode().split('\0')[:4]
-
-        press(b'', 1.3)
-        press('echo LOCAL_TMUX_A_642\r', 0.5)
-        press(b'\x0a', 0.5)
-        assert tmux('display-message', '-p', '#{window_index}') == '2'
-        press('echo FOREIGN_TMUX_B_864\r', 0.5)
-        press(b'\x0b', 0.5)
-        assert tmux('display-message', '-p', '#{window_index}') == '1'
-        press(b'\x12', 0.7)
-        press('864')
-        press('\r', 0.4)
-        assert capture()[0] == 'echo FOREIGN_TMUX_B_864'
-        press(b'\x05\x15\x1b[A')
-        assert capture()[0] == 'echo LOCAL_TMUX_A_642'
-        print('PASS private tmux keeps global Ctrl-R and local Up after task switching', flush=True)
-        press(b'\x05\x15')
-        press('echo edit-me')
-        press(b'\x01\x01\x06')
-        assert capture()[2] == '1'
-        press(b'\x05\x15git stat', 0.5)
-        press('\t', 0.5)
-        assert capture()[0].rstrip() == 'git status'
-        print('PASS private tmux delivers native Ctrl-F and semantic Tab completion', flush=True)
-    finally:
-        try:
-            tmux('kill-server')
-        except subprocess.CalledProcessError:
-            pass
-        if pid:
-            try:
-                os.kill(pid, signal.SIGHUP)
-            except ProcessLookupError:
-                pass
-            os.waitpid(pid, 0)
-        if master is not None:
-            os.close(master)
 
 
 def node_prompt(root, project):
@@ -315,7 +242,6 @@ def main():
             b.send('MULTILINE_HISTORY_357', 0.4)
             b.send('\r', 0.4)
             b.expect(multiline, 'Native history context and fzf preserve multiline commands')
-            private_tmux(s, project)
             node_prompt(root, project)
         finally:
             for shell in reversed(shells):
