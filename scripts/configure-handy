@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Merge declarative Handy dictation settings into macOS settings_store.json."""
+import argparse
+import copy
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+REPO = Path(__file__).resolve().parents[1]
+DEFAULT_DESIRED = REPO / 'handy/settings.json'
+STORE_REL_PATH = Path('Library/Application Support/com.pais.handy/settings_store.json')
+
+# Keys that are deep-merged by key/id rather than replaced wholesale so
+# machine-local bindings, provider configs, models, and user prompts survive.
+DICT_MERGE_KEYS = ('bindings', 'post_process_models')
+LIST_ID_MERGE_KEYS = ('post_process_prompts', 'post_process_providers')
+
+
+def default_store_path():
+    return Path.home() / STORE_REL_PATH
+
+
+def merge_settings(existing_store, desired_settings):
+    """Return a new store dict with desired_settings merged into store['settings']."""
+    merged_store = copy.deepcopy(existing_store) if isinstance(existing_store, dict) else {}
+    current = merged_store.get('settings')
+    if not isinstance(current, dict):
+        current = {}
+    merged = copy.deepcopy(current)
+
+    for key, value in desired_settings.items():
+        if key in DICT_MERGE_KEYS and isinstance(value, dict):
+            target = merged.get(key)
+            if not isinstance(target, dict):
+                target = {}
+            for subkey, subval in value.items():
+                if isinstance(subval, dict) and isinstance(target.get(subkey), dict):
+                    updated_entry = copy.deepcopy(target[subkey])
+                    updated_entry.update(copy.deepcopy(subval))
+                    target[subkey] = updated_entry
+                else:
+                    target[subkey] = copy.deepcopy(subval)
+            merged[key] = target
+        elif key in LIST_ID_MERGE_KEYS and isinstance(value, list):
+            target_list = merged.get(key)
+            if not isinstance(target_list, list):
+                target_list = []
+            by_id = {
+                entry.get('id'): idx
+                for idx, entry in enumerate(target_list)
+                if isinstance(entry, dict) and 'id' in entry
+            }
+            for item in value:
+                if not isinstance(item, dict) or 'id' not in item:
+                    continue
+                item_id = item['id']
+                if item_id in by_id:
+                    updated_item = copy.deepcopy(target_list[by_id[item_id]])
+                    updated_item.update(copy.deepcopy(item))
+                    target_list[by_id[item_id]] = updated_item
+                else:
+                    by_id[item_id] = len(target_list)
+                    target_list.append(copy.deepcopy(item))
+            merged[key] = target_list
+        else:
+            merged[key] = copy.deepcopy(value)
+
+    merged_store['settings'] = merged
+    return merged_store
+
+
+def diff_settings(existing_store, desired_settings):
+    """Return a list of drift descriptions where existing_store lacks desired_settings."""
+    if not isinstance(existing_store, dict) or not isinstance(existing_store.get('settings'), dict):
+        return ['missing top-level "settings" object']
+
+    actual = existing_store['settings']
+    drifts = []
+    for key, expected in desired_settings.items():
+        if key in DICT_MERGE_KEYS and isinstance(expected, dict):
+            actual_dict = actual.get(key)
+            if not isinstance(actual_dict, dict):
+                drifts.append(f'{key}: expected object')
+                continue
+            for subkey, subval in expected.items():
+                actual_sub = actual_dict.get(subkey)
+                if isinstance(subval, dict):
+                    if not isinstance(actual_sub, dict):
+                        drifts.append(f'{key}.{subkey}: missing')
+                        continue
+                    for field, field_val in subval.items():
+                        if actual_sub.get(field) != field_val:
+                            drifts.append(
+                                f'{key}.{subkey}.{field}: expected {field_val!r}, got {actual_sub.get(field)!r}'
+                            )
+                elif actual_sub != subval:
+                    drifts.append(f'{key}.{subkey}: expected {subval!r}, got {actual_sub!r}')
+        elif key in LIST_ID_MERGE_KEYS and isinstance(expected, list):
+            actual_list = actual.get(key)
+            if not isinstance(actual_list, list):
+                drifts.append(f'{key}: expected list')
+                continue
+            by_id = {
+                entry.get('id'): entry
+                for entry in actual_list
+                if isinstance(entry, dict) and 'id' in entry
+            }
+            for item in expected:
+                item_id = item.get('id')
+                actual_item = by_id.get(item_id)
+                if not isinstance(actual_item, dict):
+                    drifts.append(f'{key}[id={item_id!r}]: missing')
+                    continue
+                for field, field_val in item.items():
+                    if actual_item.get(field) != field_val:
+                        drifts.append(
+                            f'{key}[id={item_id!r}].{field}: mismatch'
+                        )
+        elif actual.get(key) != expected:
+            drifts.append(f'{key}: expected {expected!r}, got {actual.get(key)!r}')
+    return drifts
+
+
+def is_handy_running():
+    try:
+        result = subprocess.run(
+            ['pgrep', '-x', 'Handy'],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except FileNotFoundError:
+        return False
+    return result.returncode == 0
+
+
+def atomic_write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix='.settings_store.', suffix='.tmp', dir=str(path.parent))
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+            json.dump(data, handle, indent=2, ensure_ascii=False)
+            handle.write('\n')
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--dry-run', action='store_true', help='Print actions without changing settings_store.json')
+    parser.add_argument('--check', action='store_true', help='Verify settings_store.json matches handy/settings.json')
+    parser.add_argument('--settings', type=Path, default=DEFAULT_DESIRED, help='Path to declarative Handy settings JSON')
+    parser.add_argument('--store', type=Path, default=None, help='Path to Handy settings_store.json')
+    args = parser.parse_args()
+
+    if args.dry_run and args.check:
+        raise SystemExit('--dry-run and --check cannot be combined.')
+
+    desired = json.loads(args.settings.read_text(encoding='utf-8'))
+    store_path = args.store if args.store is not None else default_store_path()
+
+    existing = None
+    if store_path.is_file():
+        try:
+            existing = json.loads(store_path.read_text(encoding='utf-8'))
+        except json.JSONDecodeError as exc:
+            if args.check:
+                print(f'Invalid JSON in {store_path}: {exc}', file=sys.stderr)
+                return 1
+            raise SystemExit(f'Refusing to overwrite invalid JSON in {store_path}: {exc}')
+
+    if args.check:
+        if existing is None:
+            print(f'Missing Handy settings store: {store_path}', file=sys.stderr)
+            return 1
+        drifts = diff_settings(existing, desired)
+        if drifts:
+            for drift in drifts:
+                print(drift, file=sys.stderr)
+            return 1
+        return 0
+
+    merged = merge_settings(existing, desired)
+    if existing == merged:
+        print(f'Handy settings already up to date ({store_path}).')
+        return 0
+
+    if args.dry_run:
+        print(f'[dry-run] merge {args.settings} into {store_path}', file=sys.stderr)
+        return 0
+
+    atomic_write_json(store_path, merged)
+    print(f'Applied Handy settings to {store_path}.')
+    if is_handy_running():
+        print('INFO: Handy is running; quit and reopen Handy so it reloads settings_store.json.')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

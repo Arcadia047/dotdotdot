@@ -1,4 +1,5 @@
 """Behavior checks with disposable homes; never touch live sessions or packages."""
+import json
 import os
 from pathlib import Path
 import shutil
@@ -251,6 +252,63 @@ esac
                                   'source ./bootstrap.sh; check_rex; printf "FAILURES=%d\\n" "$check_failures"'])
         self.assertIn('OK: xterm-rex terminfo and SSH guard', output)
         self.assertIn('OK: Rex agent skills', output)
+
+    def test_configure_handy_merges_preserving_local_state_and_checks_drift(self):
+        store = self.root / 'Library/Application Support/com.pais.handy/settings_store.json'
+        self.run_command(['python3', str(REPO / 'scripts/configure-handy'), '--check'], success=False)
+        dry_output = self.run_command(['python3', str(REPO / 'scripts/configure-handy'), '--dry-run'])
+        self.assertIn('[dry-run]', dry_output)
+        self.assertFalse(store.exists())
+
+        store.parent.mkdir(parents=True)
+        store.write_text(json.dumps({
+            'settings': {
+                'selected_model': 'parakeet-tdt-0.6b-v3',
+                'onboarding_completed': True,
+                'selected_microphone': 'MacBook Pro Microphone',
+                'post_process_api_keys': {'openai': 'sk-local-secret'},
+                'post_process_models': {'openai': 'gpt-4.1-mini'},
+                'post_process_prompts': [
+                    {'id': 'default_improve_transcriptions', 'name': 'Improve Transcriptions', 'prompt': 'default'},
+                    {'id': 'user_custom', 'name': 'User Custom', 'prompt': 'keep me'},
+                ],
+                'bindings': {
+                    'transcribe': {
+                        'id': 'transcribe',
+                        'name': 'Transcribe',
+                        'description': 'Converts your speech into text.',
+                        'default_binding': 'option+space',
+                        'current_binding': 'option+space',
+                    },
+                },
+            }
+        }))
+
+        self.run_command(['python3', str(REPO / 'scripts/configure-handy')])
+        self.run_command(['python3', str(REPO / 'scripts/configure-handy'), '--check'])
+        # Idempotent second run reports up-to-date.
+        second = self.run_command(['python3', str(REPO / 'scripts/configure-handy')])
+        self.assertIn('already up to date', second)
+
+        merged = json.loads(store.read_text())['settings']
+        self.assertEqual(merged['selected_model'], 'parakeet-tdt-0.6b-v3')
+        self.assertTrue(merged['onboarding_completed'])
+        self.assertEqual(merged['selected_microphone'], 'MacBook Pro Microphone')
+        self.assertEqual(merged['post_process_api_keys'], {'openai': 'sk-local-secret'})
+        self.assertEqual(merged['post_process_models']['openai'], 'gpt-4.1-mini')
+        self.assertEqual(merged['post_process_models']['apple_intelligence'], 'Apple Intelligence')
+        self.assertEqual(merged['post_process_provider_id'], 'apple_intelligence')
+        self.assertEqual(merged['bindings']['transcribe_with_post_process']['current_binding'], 'option+space')
+        self.assertEqual(merged['bindings']['transcribe']['current_binding'], 'option+shift+space')
+        prompt_ids = [p['id'] for p in merged['post_process_prompts']]
+        self.assertEqual(prompt_ids, ['default_improve_transcriptions', 'user_custom', 'dotdotdot_flow_cleanup'])
+
+        # Drift detection catches manual divergence.
+        data = json.loads(store.read_text())
+        data['settings']['post_process_provider_id'] = 'openai'
+        store.write_text(json.dumps(data))
+        drift_output = self.run_command(['python3', str(REPO / 'scripts/configure-handy'), '--check'], success=False)
+        self.assertIn('post_process_provider_id', drift_output)
 
     def test_bootstrap_and_editor_share_java_policy(self):
         profile = self.root/'config/dotdotdot/machine.zsh'

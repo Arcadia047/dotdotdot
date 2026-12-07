@@ -30,6 +30,15 @@ Rex replaces both WezTerm and tmux with a native macOS client (`libghostty` rend
 
 Apply changes to `rex/init.lua` with `rex config reload` (or `Ctrl-a R`).
 
+## System-wide dictation (Handy)
+
+Local speech-to-text across every macOS application is managed via **Handy** (`cask "handy"` in `Brewfile`):
+
+- **Mental model (`handy/settings.json`):** `Option-Space` handles everyday dictation everywhere (`hold_or_toggle`: hold ≥ 300ms for push-to-talk, or quick-tap to toggle) and runs local **Apple Intelligence** post-processing (`dotdotdot_flow_cleanup`) to remove filler words, resolve self-corrections, and fix punctuation. `Option-Shift-Space` transcribes verbatim without LLM cleanup; `Esc` cancels.
+- **Declarative merge (`scripts/configure-handy`):** Run automatically by `bootstrap.sh` when `/Applications/Handy.app` is present (and verified by `./bootstrap.sh --check`). It merges `handy/settings.json` atomically into `~/Library/Application Support/com.pais.handy/settings_store.json` without overwriting machine-local state (downloaded STT model, microphone choice, custom words, or `post_process_api_keys`).
+- **Clipboard & fallback:** Uses `paste_method = ctrl_v` with `clipboard_handling = dont_modify` to preserve the system clipboard. If Apple Intelligence is disabled or hits a guardrail refusal, Handy falls back to pasting the raw local transcript.
+- **First launch:** Open Handy once, grant Microphone and Accessibility permissions, and download a local STT model (Parakeet TDT v3 is recommended on Apple Silicon). If you later prefer an open-weights local cleanup server with zero guardrails, point `handy/settings.json` at `llama-server` (`custom` provider, e.g. `Qwen3.5-2B`).
+
 ## Terminal copying
 
 Neovim keeps ordinary `y`, `d`, `c`, `x`, and `p` in its local registers.

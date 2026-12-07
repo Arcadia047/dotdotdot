@@ -111,6 +111,19 @@ separate contexts. Run leaves edits in unrelated projects unsaved. A write
 failure stops execution; use `:write` and an explicit terminal command when
 you intentionally want to run only the currently saved files.
 
+## System-wide dictation (Handy)
+
+One global layer works identically wherever a text cursor accepts input (zsh prompt, Neovim Insert mode, browsers, chat apps, Obsidian):
+
+| Key | Behavior |
+| --- | --- |
+| `Option-Space` (hold ≥ 300ms) | Push-to-talk with Wispr Flow–style cleanup (Apple Intelligence): speak, release, cleaned text drops at the cursor |
+| `Option-Space` (quick tap) | Toggle hands-free recording with cleanup; tap again to stop |
+| `Option-Shift-Space` | Raw verbatim transcription (skips LLM cleanup for exact literals/code) |
+| `Esc` (while recording) | Cancel the current dictation without pasting |
+
+Settings live declaratively in `handy/settings.json` and are merged into Handy's `settings_store.json` by `scripts/configure-handy` (preserving local model downloads, mic selection, and any API keys). Handy pastes with `Cmd-V` and restores the previous clipboard (`clipboard_handling = dont_modify`), and falls back to the raw local transcript if Apple Intelligence is unavailable or refuses a phrase.
+
 ## Mouse selection and clipboard
 
 In terminal output, drag to select text and press **Cmd-C** to copy (or use

@@ -237,6 +237,19 @@ configure_rex() {
   fi
 }
 
+configure_handy() {
+  if [[ ! -d /Applications/Handy.app ]]; then
+    log "INFO: Handy.app not found; run ./bootstrap.sh --install, then rerun bootstrap to apply dictation settings."
+    return 0
+  fi
+
+  if ((dry_run)); then
+    "$repo_root/scripts/configure-handy" --dry-run
+  else
+    "$repo_root/scripts/configure-handy"
+  fi
+}
+
 link_dotfiles() {
   link_item "$repo_root/nvim" "$HOME/.config/nvim"
   # Link only init.lua so machine-local Rex files (ssh_config, terminfo-hosts) stay outside Git.
@@ -246,6 +259,7 @@ link_dotfiles() {
   link_item "$repo_root/.zshrc" "$HOME/.zshrc"
   link_item "$repo_root/.p10k.zsh" "$HOME/.p10k.zsh"
   configure_rex
+  configure_handy
 }
 
 # Use exactly Neovim's resolver, with the same machine profile. No plugins,
@@ -384,6 +398,18 @@ sys.exit(0)
   fi
 }
 
+check_handy() {
+  check_file "Handy application" "/Applications/Handy.app"
+  if [[ ! -d /Applications/Handy.app ]]; then
+    return 0
+  fi
+  if "$repo_root/scripts/configure-handy" --check >/dev/null 2>&1; then
+    check_ok "Handy dictation settings ($repo_root/handy/settings.json)"
+  else
+    check_bad "Handy dictation settings (run: ./scripts/configure-handy)"
+  fi
+}
+
 check_java() {
   local details
   if details="$(java_runtime check 2>&1)"; then
@@ -443,6 +469,7 @@ check_installation() {
   check_link "$repo_root/.zshrc" "$HOME/.zshrc"
   check_link "$repo_root/.p10k.zsh" "$HOME/.p10k.zsh"
   check_rex
+  check_handy
 
   check_java
   check_metals
