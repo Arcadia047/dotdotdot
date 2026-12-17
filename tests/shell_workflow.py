@@ -47,9 +47,13 @@ source "$DOTDOTDOT_TEST_REPO/.zshrc"
 _workflow_capture() {
   printf '%s\\0' "$BUFFER" "$POSTDISPLAY" "$CURSOR" "$PWD" > "$HOME/snapshot"
 }
+_workflow_ready() {
+  _workflow_capture
+  printf . >> "$HOME/prompts"
+}
 # Observe redraws without changing LASTWIDGET or history-search state.
 add-zle-hook-widget zle-line-pre-redraw _workflow_capture
-add-zle-hook-widget zle-line-init _workflow_capture
+add-zle-hook-widget zle-line-init _workflow_ready
 bindkey '^X^S' .reset-prompt
 ''' + ''.join('print -s -- ' + shlex.quote(line) + '\n' for line in history))
         self.pid, self.master = pty.fork()
@@ -87,10 +91,21 @@ bindkey '^X^S' .reset-prompt
     def clear(self):
         self.send(b'\x05\x15')
 
+    def finish(self, keys):
+        # compinit and interactive pickers can take longer under load. Wait
+        # for a new ZLE prompt instead of reading the previous empty buffer.
+        prompts = self.home / 'prompts'
+        before = prompts.stat().st_size
+        self.send(keys, 0.05)
+        deadline = time.monotonic() + 6
+        while prompts.stat().st_size == before and time.monotonic() < deadline:
+            self.pump(0.05)
+        assert prompts.stat().st_size > before, 'No new shell prompt'
+        assert self.snapshot()[0] == '', 'Command did not return to the shell prompt'
+
     def command(self, command):
         self.clear()
-        self.send(command + '\r', 0.5)
-        assert self.snapshot()[0] == '', 'Command did not return to the shell prompt'
+        self.finish(command + '\r')
 
     def expect(self, expected, description):
         actual = self.snapshot()
@@ -180,21 +195,21 @@ def main():
             s.command('cd payments/src/module/src/leaf')
             s.send('up pay\t', 0.6)
             s.expect('up payments', 'up completes only ancestor names after comp-rebuild')
-            s.send('\r', 0.5)
+            s.finish('\r')
             assert s.snapshot()[3] == str((project/'payments').resolve())
             s.command('cd -')
             s.send('up src\r', 0.8)
-            s.send('\x1b', 0.9)
+            s.finish('\x1b')
             assert s.snapshot()[3] == str(deep.resolve())
             s.send('up src\r', 0.8)
-            s.send('\r', 0.9)
+            s.finish('\r')
             assert s.snapshot()[3] == str(deep.parent.resolve()), s.snapshot()
             s.command('cd -')
             s.send('up src\r', 0.8)
-            s.send('\x0e\r', 0.9)
+            s.finish('\x0e\r')
             assert s.snapshot()[3] == str((project/'payments/src').resolve()), s.snapshot()
             s.send('up\r', 0.8)
-            s.send('payments\r', 0.9)
+            s.finish('payments\r')
             assert s.snapshot()[3] == str((project/'payments').resolve())
             print('PASS up offers both matching ancestors, supports cancellation and lists all parents', flush=True)
             s.command('cd ..')
