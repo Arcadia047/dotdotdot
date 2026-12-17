@@ -305,6 +305,7 @@ esac
         store.write_text(json.dumps({
             'settings': {
                 'selected_model': 'parakeet-tdt-0.6b-v3',
+                'spoken_languages': ['en', 'zh'],
                 'onboarding_completed': True,
                 'selected_microphone': 'MacBook Pro Microphone',
                 'post_process_api_keys': {'openai': 'sk-local-secret'},
@@ -312,6 +313,7 @@ esac
                 'post_process_prompts': [
                     {'id': 'default_improve_transcriptions', 'name': 'Improve Transcriptions', 'prompt': 'default'},
                     {'id': 'user_custom', 'name': 'User Custom', 'prompt': 'keep me'},
+                    {'id': 'dotdotdot_flow_cleanup', 'name': 'Flow Cleanup', 'prompt': 'old cleanup'},
                 ],
                 'bindings': {
                     'transcribe': {
@@ -333,6 +335,7 @@ esac
 
         merged = json.loads(store.read_text())['settings']
         self.assertEqual(merged['selected_model'], 'parakeet-tdt-0.6b-v3')
+        self.assertEqual(merged['spoken_languages'], ['en', 'zh'])
         self.assertTrue(merged['onboarding_completed'])
         self.assertEqual(merged['selected_microphone'], 'MacBook Pro Microphone')
         self.assertEqual(merged['post_process_api_keys'], {'openai': 'sk-local-secret'})
@@ -343,6 +346,10 @@ esac
         self.assertEqual(merged['bindings']['transcribe']['current_binding'], 'option+shift+space')
         prompt_ids = [p['id'] for p in merged['post_process_prompts']]
         self.assertEqual(prompt_ids, ['default_improve_transcriptions', 'user_custom', 'dotdotdot_flow_cleanup'])
+        self.assertEqual(merged['post_process_prompts'][1]['prompt'], 'keep me')
+        cleanup = merged['post_process_prompts'][2]
+        self.assertEqual(merged['post_process_selected_prompt_id'], cleanup['id'])
+        self.assertEqual(cleanup['prompt'].count('${output}'), 1)
 
         # Drift detection catches manual divergence.
         data = json.loads(store.read_text())
@@ -350,6 +357,65 @@ esac
         store.write_text(json.dumps(data))
         drift_output = self.run_command(['python3', str(REPO / 'scripts/configure-handy'), '--check'], success=False)
         self.assertIn('post_process_provider_id', drift_output)
+
+    def test_handy_gemma_trial_is_opt_in_and_switches_back_to_apple(self):
+        store = self.root / 'handy.json'
+        configure = ['python3', 'scripts/configure-handy', '--store', str(store)]
+        trial = configure + ['--settings', 'handy/gemma-e4b-mlx.json']
+        local = {
+            'selected_model': 'cohere-local',
+            'post_process_api_keys': {'openai': 'unrelated-key', 'custom': ''},
+            'post_process_providers': [
+                {'id': 'custom', 'base_url': 'http://localhost:11434/v1', 'api_format': 'anthropic'},
+                {'id': 'apple_intelligence', 'base_url': 'apple-intelligence://local'},
+            ],
+        }
+        store.write_text(json.dumps({'settings': local}))
+        self.run_command(configure)
+        apple = json.loads(store.read_text())['settings']
+        self.assertNotIn('custom', apple['post_process_models'])
+        self.assertEqual(apple['post_process_providers'], local['post_process_providers'])
+        self.run_command(trial + ['--dry-run'])
+        self.assertEqual(json.loads(store.read_text())['settings'], apple)
+
+        self.run_command(trial)
+        self.run_command(trial + ['--check'])
+        self.assertIn('already up to date', self.run_command(trial))
+        gemma = json.loads(store.read_text())['settings']
+        self.assertEqual(gemma['post_process_provider_id'], 'custom')
+        self.assertEqual(gemma['post_process_models']['custom'], 'gemma-4-e4b-it-mlx')
+        custom, native = gemma['post_process_providers']
+        self.assertEqual(native, local['post_process_providers'][1])
+        self.assertEqual(custom['base_url'], 'http://127.0.0.1:1234/v1')
+        self.assertEqual(custom['api_format'], 'openai')
+        self.assertFalse(custom['supports_structured_output'])
+        prompts = {item['id']: item['prompt'] for item in gemma['post_process_prompts']}
+        cleanup = prompts[gemma['post_process_selected_prompt_id']]
+        self.assertEqual(cleanup.count('${output}'), 1)
+        self.assertIn('原文：${output}\n校对：', cleanup)
+        self.assertEqual(gemma['post_process_api_keys'], local['post_process_api_keys'])
+        self.assertEqual(gemma['selected_model'], local['selected_model'])
+        self.assertEqual(gemma['bindings'], apple['bindings'])
+
+        self.run_command(configure)
+        self.run_command(configure + ['--check'])
+        restored = json.loads(store.read_text())['settings']
+        self.assertEqual(restored['post_process_provider_id'], 'apple_intelligence')
+        self.assertEqual(restored['post_process_selected_prompt_id'], apple['post_process_selected_prompt_id'])
+        self.assertEqual(restored['post_process_prompts'], gemma['post_process_prompts'])
+
+    def test_handy_does_not_forward_a_saved_custom_key_to_a_different_server(self):
+        store = self.root / 'handy.json'
+        old = json.dumps({'settings': {
+            'post_process_providers': [{'id': 'custom', 'base_url': 'https://example.invalid/v1'}],
+            'post_process_api_keys': {'custom': 'saved-custom-secret'},
+        }})
+        store.write_text(old)
+        error = self.run_command(['python3', 'scripts/configure-handy', '--store', str(store),
+                                  '--settings', 'handy/gemma-e4b-mlx.json'], success=False)
+        self.assertIn('API key', error)
+        self.assertNotIn('saved-custom-secret', error)
+        self.assertEqual(store.read_text(), old)
 
     def test_bootstrap_and_editor_share_java_policy(self):
         profile = self.root/'config/dotdotdot/machine.zsh'

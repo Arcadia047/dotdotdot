@@ -135,7 +135,7 @@ One global layer works identically wherever a text cursor accepts input (zsh pro
 
 | Key | Behavior |
 | --- | --- |
-| `Option-Space` (hold ≥ 300ms) | Push-to-talk with Wispr Flow–style cleanup (Apple Intelligence): speak, release, cleaned text drops at the cursor |
+| `Option-Space` (hold ≥ 300ms) | Speak and release to paste text cleaned by Apple Intelligence or the [optional Gemma profile](README.md#optional-gemma-4-e4b-trial-on-apple-silicon). |
 | `Option-Space` (quick tap) | Toggle hands-free recording with cleanup; tap again to stop |
 | `Option-Shift-Space` | Raw verbatim transcription (skips LLM cleanup for exact literals/code) |
 | `Esc` (while recording) | Cancel the current dictation without pasting |

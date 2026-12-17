@@ -57,6 +57,15 @@ def merge_settings(existing_store, desired_settings):
                 if not isinstance(item, dict) or 'id' not in item:
                     continue
                 item_id = item['id']
+                # Handy attaches stored keys by provider ID, even after a URL change.
+                if key == 'post_process_providers' and 'base_url' in item:
+                    previous = target_list[by_id[item_id]] if item_id in by_id else {}
+                    keys = current.get('post_process_api_keys') or {}
+                    if keys.get(item_id) and previous.get('base_url') != item['base_url']:
+                        raise SystemExit(
+                            f'Refusing to redirect the saved API key for {item_id!r}. '
+                            'Save and clear that key in Handy before switching servers.'
+                        )
                 if item_id in by_id:
                     updated_item = copy.deepcopy(target_list[by_id[item_id]])
                     updated_item.update(copy.deepcopy(item))
@@ -127,7 +136,7 @@ def diff_settings(existing_store, desired_settings):
 def is_handy_running():
     try:
         result = subprocess.run(
-            ['pgrep', '-x', 'Handy'],
+            ['pgrep', '-ix', 'handy'],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
@@ -155,7 +164,7 @@ def atomic_write_json(path, data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--dry-run', action='store_true', help='Print actions without changing settings_store.json')
-    parser.add_argument('--check', action='store_true', help='Verify settings_store.json matches handy/settings.json')
+    parser.add_argument('--check', action='store_true', help='Verify the store matches the selected settings file')
     parser.add_argument('--settings', type=Path, default=DEFAULT_DESIRED, help='Path to declarative Handy settings JSON')
     parser.add_argument('--store', type=Path, default=None, help='Path to Handy settings_store.json')
     args = parser.parse_args()

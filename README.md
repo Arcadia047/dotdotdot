@@ -80,12 +80,64 @@ Apply changes to `rex/init.lua` with `rex config reload` (or `Ctrl-a R`).
 
 ## System-wide dictation (Handy)
 
-Local speech-to-text across every macOS application is managed via **Handy** (`cask "handy"` in `Brewfile`):
+On first launch, grant Microphone and Accessibility permissions. For English,
+Mandarin and mixed dictation, download **Cohere Transcribe 2** (Q8_0, about
+2.35 GB). Set Preferred Languages to English and Chinese, leave transcription
+on Auto with translation off and use GPU acceleration on Apple Silicon.
+This model transcribes after recording stops. For English-only streaming,
+choose Parakeet Unified English 0.6B. See the [Handy model recommendations](https://models.handy.computer/recommendations/).
 
-- **Mental model (`handy/settings.json`):** `Option-Space` handles everyday dictation everywhere (`hold_or_toggle`: hold ≥ 300ms for push-to-talk, or quick-tap to toggle) and runs local **Apple Intelligence** post-processing (`dotdotdot_flow_cleanup`) to remove filler words, resolve self-corrections, and fix punctuation. `Option-Shift-Space` transcribes verbatim without LLM cleanup; `Esc` cancels.
-- **Declarative merge (`scripts/configure-handy`):** Run automatically by `bootstrap.sh` when `/Applications/Handy.app` is present (and verified by `./bootstrap.sh --check`). It merges `handy/settings.json` atomically into `~/Library/Application Support/com.pais.handy/settings_store.json` without overwriting machine-local state (downloaded STT model, microphone choice, custom words, or `post_process_api_keys`).
-- **Clipboard & fallback:** Uses `paste_method = ctrl_v` with `clipboard_handling = dont_modify` to preserve the system clipboard. If Apple Intelligence is disabled or hits a guardrail refusal, Handy falls back to pasting the raw local transcript.
-- **First launch:** Open Handy once, grant Microphone and Accessibility permissions, and download a local STT model (Parakeet TDT v3 is recommended on Apple Silicon). If you later prefer an open-weights local cleanup server with zero guardrails, point `handy/settings.json` at `llama-server` (`custom` provider, e.g. `Qwen3.5-2B`).
+Hold `Option-Space` for at least 300 ms to dictate, or tap to start and tap
+again to stop. The local **Apple Intelligence** cleanup prompt asks for light
+edits while preserving language switches, negations and technical text.
+`Option-Shift-Space` skips that extra step. Check commands before running
+them. `Esc` cancels. Handy pastes with `Cmd-V` and restores the clipboard.
+
+When Handy is installed, bootstrap runs [configure-handy](scripts/configure-handy)
+to merge the [shared shortcuts and cleanup prompt](handy/settings.json).
+Speech model selection, downloads, language choices, microphone, custom words and
+API keys stay local to each Mac. Restart Handy after changing its settings
+file. If Apple Intelligence is unavailable, Handy can paste the raw transcript.
+
+### Optional Gemma 4 E4B trial on Apple Silicon
+
+The [E4B MLX profile](handy/gemma-e4b-mlx.json) pairs a separate English and
+Chinese cleanup prompt with Handy's **Custom** provider. It only receives
+transcribed text. Normal bootstrap uses Apple Intelligence and installs
+neither LM Studio nor Gemma.
+
+After setting up Handy, install LM Studio with `brew install --cask lm-studio`
+and open it once. Download the [MLX 4-bit model](https://huggingface.co/lmstudio-community/gemma-4-E4B-it-MLX-4bit)
+(6.86 GB) once, then load it and start the loopback server. These commands
+use the [LM Studio CLI](https://lmstudio.ai/docs/cli/local-models/load).
+
+```sh
+~/.lmstudio/bin/lms get --mlx https://huggingface.co/lmstudio-community/gemma-4-E4B-it-MLX-4bit
+~/.lmstudio/bin/lms load gemma-4-e4b-it-mlx --context-length 4096 --identifier gemma-4-e4b-it-mlx --ttl 360
+~/.lmstudio/bin/lms server start --bind 127.0.0.1 --port 1234
+curl -fsS http://127.0.0.1:1234/v1/models
+```
+
+Confirm the list includes `gemma-4-e4b-it-mlx`. This replaces the Custom URL
+and model on this Mac. Save any previous Custom settings. If Custom has a key
+for another server, save and clear it in Handy before changing the URL.
+Quit Handy, run these commands from the repository, then reopen Handy.
+
+```sh
+./scripts/configure-handy --settings handy/gemma-e4b-mlx.json
+./scripts/configure-handy --settings handy/gemma-e4b-mlx.json --check
+```
+
+Compare `Option-Space` with raw `Option-Shift-Space`. Try “嗯，把超时改成五秒，
+啊不对，改成十五秒，先别改代码。” Check that only fifteen seconds and the
+instruction to leave the code alone remain. The model unloads after six
+idle minutes. A cold request can take longer.
+
+To switch back, quit Handy, run `./scripts/configure-handy` and reopen it.
+This reapplies the shared settings and selects Apple Intelligence. The
+Gemma prompt stays available. If nothing else uses this LM Studio server,
+stop it with `~/.lmstudio/bin/lms server stop` and unload the model with
+`~/.lmstudio/bin/lms unload gemma-4-e4b-it-mlx` if still loaded.
 
 ## Terminal copying
 
