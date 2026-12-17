@@ -1,0 +1,8 @@
+{
+  "overrides": [
+    {
+      "files": "*.{js,jsx,ts,tsx,mjs,mts,cjs,cts}",
+      "options": { "singleQuote": true, "bracketSpacing": false }
+    }
+  ]
+}

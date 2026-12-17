@@ -1,6 +1,7 @@
 # Neovim Language Tooling Research
 
-Status: implementation guidance  
+Historical research. See [current language tools](LANGUAGE_TOOLS.md) for installation and editor behavior.
+
 Research date: 2026-08-04  
 Platform: Apple Silicon macOS, Neovim 0.12, Mason-managed editor tools
 

@@ -131,6 +131,10 @@
   # asynchronously when Git state changes.
   typeset -g POWERLEVEL9K_VCS_MAX_SYNC_LATENCY_SECONDS=0
 
+  # Keep branch and upstream information on large checkouts without scanning
+  # the working tree on every prompt. The limit counts entries in Git's index.
+  typeset -g POWERLEVEL9K_VCS_MAX_INDEX_SIZE_DIRTY=10000
+
   # Cyan ahead/behind arrows.
   typeset -g POWERLEVEL9K_VCS_{INCOMING,OUTGOING}_CHANGESFORMAT_FOREGROUND=$cyan
   # Don't show remote branch, current tag or stashes.
@@ -151,6 +155,8 @@
   typeset -g POWERLEVEL9K_VCS_{COMMITS_AHEAD,COMMITS_BEHIND}_MAX_NUM=1
   # Remove space between '⇣' and '⇡' and all trailing spaces.
   typeset -g POWERLEVEL9K_VCS_CONTENT_EXPANSION='${${${P9K_CONTENT/⇣* :⇡/⇣⇡}// }//:/ }'
+  # gitstatus reports -1 for unchecked files. A bare branch would look clean.
+  POWERLEVEL9K_VCS_CONTENT_EXPANSION+='${${(M)VCS_STATUS_HAS_UNSTAGED:#-1}:+…}'
 
   # Grey current time.
   typeset -g POWERLEVEL9K_TIME_FOREGROUND=$grey

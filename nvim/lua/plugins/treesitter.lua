@@ -9,7 +9,6 @@ local parsers = {
 	"gosum",
 	"gowork",
 	"html",
-	"hcl",
 	"javascript",
 	"jsdoc",
 	"json",
@@ -20,9 +19,8 @@ local parsers = {
 	"markdown_inline",
 	"python",
 	"query",
-	"scala",
+	"scss",
 	"sql",
-	"terraform",
 	"toml",
 	"tsx",
 	"typescript",
@@ -41,15 +39,17 @@ local indent_filetypes = {
 	html = true,
 	hcl = true,
 	javascript = true,
+	javascriptreact = true,
 	json = true,
 	jsonc = true,
 	kotlin = true,
 	python = true,
 	scala = true,
+	scss = true,
 	sql = true,
 	terraform = true,
-	tsx = true,
 	typescript = true,
+	typescriptreact = true,
 }
 
 return {
@@ -61,10 +61,10 @@ return {
 			treesitter.setup({ install_dir = vim.fn.stdpath("data") .. "/site" })
 
 			vim.api.nvim_create_user_command("TSInstallConfigured", function()
-				treesitter.install(parsers):wait(300000)
+				assert(treesitter.install(parsers):wait(300000), "Parser install failed. Check :messages and retry.")
 			end, { desc = "Install configured Treesitter parsers" })
 			vim.api.nvim_create_user_command("TSUpdateConfigured", function()
-				treesitter.update(parsers):wait(300000)
+				assert(treesitter.update(parsers):wait(300000), "Parser update failed. Check :messages and retry.")
 			end, { desc = "Update configured Treesitter parsers" })
 
 			vim.treesitter.language.register("cpp", "cuda")
@@ -89,13 +89,13 @@ return {
 				end
 				return ok
 			end
-			local function ensure(bufnr)
+			local function ensure(bufnr, repair)
 				if not vim.api.nvim_buf_is_valid(bufnr) or vim.bo[bufnr].buftype ~= "" then
 					return
 				end
 				local ft = vim.bo[bufnr].filetype
 				local language = vim.treesitter.language.get_lang(ft) or ft
-				if attach(bufnr, language) or failed[language] then
+				if attach(bufnr, language) or not repair or failed[language] then
 					return
 				end
 				if not vim.tbl_contains(parsers, language) then
@@ -159,7 +159,7 @@ return {
 				pattern = "LanguageToolsRetry",
 				callback = function()
 					failed = {}
-					ensure(vim.api.nvim_get_current_buf())
+					ensure(vim.api.nvim_get_current_buf(), true)
 				end,
 			})
 		end,
@@ -200,13 +200,19 @@ return {
 		end,
 	},
 	{
-		"folke/ts-comments.nvim",
-		event = "VeryLazy",
-		opts = {},
-	},
-	{
 		"windwp/nvim-ts-autotag",
-		event = { "BufReadPre", "BufNewFile" },
+		ft = {
+			"html",
+			"xml",
+			"markdown",
+			"javascript",
+			"javascriptreact",
+			"typescript",
+			"typescriptreact",
+			"vue",
+			"svelte",
+			"astro",
+		},
 		opts = {
 			opts = {
 				enable_close = true,

@@ -8,7 +8,6 @@ return {
 				-- Keep LSP trigger/signature discovery available; gate the menu items
 				-- with Blink's context-aware provider hooks below.
 				default = { "lsp", "path", "buffer" },
-				per_filetype = { sql = { inherit_defaults = true, "dadbod" } },
 				providers = {
 					lsp = {
 						should_show_items = require("config.completion").allow("lsp"),
@@ -32,11 +31,6 @@ return {
 							friendly_snippets = false,
 							search_paths = { vim.fn.stdpath("config") .. "/snippets" },
 						},
-					},
-					dadbod = {
-						should_show_items = require("config.completion").allow("dadbod"),
-						name = "Database",
-						module = "vim_dadbod_completion.blink",
 					},
 				},
 			},
@@ -70,7 +64,6 @@ return {
 						return cmp.show({ providers = { "snippets" } })
 					end,
 				},
-				["<C-k>"] = false, -- Reserved for Rex task switching; signature help opens automatically.
 				["<Tab>"] = { "snippet_forward", "select_next", "fallback" },
 				["<S-Tab>"] = { "snippet_backward", "select_prev", "fallback" },
 				["<CR>"] = { "accept", "fallback" },

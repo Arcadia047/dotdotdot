@@ -1,4 +1,5 @@
 local java = require("config.java")
+local toolchain = require("config.toolchain")
 
 local servers = {
 	lua_ls = {},
@@ -7,14 +8,22 @@ local servers = {
 			python = {
 				analysis = {
 					autoImportCompletions = true,
-					diagnosticMode = "workspace",
-					typeCheckingMode = "basic",
+					diagnosticMode = "openFilesOnly",
+					typeCheckingMode = "standard",
 				},
 			},
 		},
 	},
 	ruff = {
-		init_options = { settings = { logLevel = "error" } },
+		init_options = {
+			settings = {
+				logLevel = "error",
+				configurationPreference = "filesystemFirst",
+				-- Ruff defaults plus import order and Bugbear. A project
+				-- select list replaces this list instead of merging with it.
+				lint = { select = { "E4", "E7", "E9", "F", "I", "B" } },
+			},
+		},
 		on_attach = function(client)
 			-- Pyright supplies richer documentation; Ruff remains the fast linter/fixer.
 			client.server_capabilities.hoverProvider = false
@@ -25,8 +34,7 @@ local servers = {
 		settings = {
 			gopls = {
 				completeUnimported = true,
-				gofumpt = true,
-				staticcheck = true,
+				-- Leave staticcheck unset for gopls's default set of analyzers.
 				usePlaceholders = false,
 				hints = {
 					assignVariableTypes = true,
@@ -66,41 +74,37 @@ local servers = {
 		},
 	},
 	biome = {},
-	eslint = {
-		settings = { codeActionOnSave = { enable = true, mode = "problems" } },
-		on_attach = function(client, bufnr)
-			local group = vim.api.nvim_create_augroup("UserEslintFixAll", { clear = false })
-			vim.api.nvim_clear_autocmds({ group = group, buffer = bufnr })
-			vim.api.nvim_create_autocmd("BufWritePre", {
-				group = group,
-				buffer = bufnr,
-				desc = "Apply ESLint-declared fixes before formatting",
-				callback = function()
-					if client:is_stopped() then
-						return
-					end
-					client:request_sync("workspace/executeCommand", {
-						command = "eslint.applyAllFixes",
-						arguments = {
-							{
-								uri = vim.uri_from_bufnr(bufnr),
-								version = vim.lsp.util.buf_versions[bufnr],
-							},
-						},
-					}, 2000, bufnr)
-				end,
-			})
-		end,
-	},
+	-- Use the project's lint rules and explicit fixes. Conform alone formats
+	-- on save, even when the ESLint server attaches after the first write.
+	eslint = { settings = { format = false } },
 	html = {},
 	cssls = {},
 	tailwindcss = {
+		root_dir = require("config.web").tailwind_root,
 		filetypes = { "html", "css", "scss", "javascript", "javascriptreact", "typescript", "typescriptreact" },
 	},
 	emmet_language_server = {
 		filetypes = { "html", "css", "scss", "javascriptreact", "typescriptreact" },
 	},
-	bashls = {},
+	bashls = { settings = { bashIde = { shellcheckPath = toolchain.shellcheck() } } },
+	-- Keep code lookup independent of user and worktree database credentials.
+	sqls = {
+		cmd = { "sqls", "--config", "/dev/null" },
+		filetypes = { "sql" },
+		root_markers = { ".sqlfluff", ".git" },
+		handlers = {
+			["window/showMessage"] = function(err, result, ctx, config)
+				if not err and result and result.type == 3 and result.message == "no database connection" then
+					return
+				end
+				return vim.lsp.handlers["window/showMessage"](err, result, ctx, config)
+			end,
+		},
+		on_attach = function(client)
+			client.server_capabilities.documentFormattingProvider = false
+			client.server_capabilities.documentRangeFormattingProvider = false
+		end,
+	},
 	jsonls = {},
 	yamlls = {
 		filetypes = { "yaml" },
@@ -124,46 +128,24 @@ local servers = {
 	},
 }
 
-local mason_tools = {
-	"bash-language-server",
-	"biome",
-	"codelldb",
-	"clang-format",
-	"clangd",
-	"css-lsp",
-	"debugpy",
-	"detekt",
-	"delve",
-	"emmet-language-server",
-	"eslint-lsp",
-	"gofumpt",
-	"goimports",
-	"google-java-format",
-	"gopls",
-	"html-lsp",
-	"jdtls",
-	"java-debug-adapter",
-	"js-debug-adapter",
-	"json-lsp",
-	"kotlin-debug-adapter",
-	"kotlin-lsp",
-	"ktlint",
-	"lua-language-server",
-	"marksman",
-	"prettier",
-	"pyright",
-	"ruff",
-	"shfmt",
-	"sqlfluff",
-	"stylua",
-	"tailwindcss-language-server",
-	"taplo",
-	"terraform-ls",
-	"tflint",
-	"tree-sitter-cli",
-	"vtsls",
-	"yaml-language-server",
-}
+-- Reuse an existing Metals launcher for Scala projects without downloading it.
+local scala_markers = { "build.sbt", "build.sc", ".scala-build" }
+local metals = vim.fn.exepath("metals")
+if metals == "" then
+	metals = vim.fn.stdpath("cache") .. "/nvim-metals/metals"
+end
+if vim.fn.executable(metals) == 1 then
+	servers.metals = {
+		cmd = { metals },
+		filetypes = { "scala", "sbt", "java" },
+		root_dir = function(buf, on_dir)
+			local root = vim.fs.root(buf, scala_markers)
+			if root or vim.bo[buf].filetype == "scala" then
+				on_dir(root or vim.fs.dirname(vim.api.nvim_buf_get_name(buf)))
+			end
+		end,
+	}
+end
 
 local function apply_code_action(kind)
 	vim.lsp.buf.code_action({
@@ -190,20 +172,12 @@ local function lsp_attach(args)
 		apply_code_action("source.organizeImports")
 	end, "Organize Imports")
 	map("n", "gr", function()
-		require("telescope.builtin").lsp_references({ include_declaration = false })
+		require("fzf-lua").lsp_references({ includeDeclaration = false })
 	end, "Goto References")
-	map("n", "gI", function()
-		require("telescope.builtin").lsp_implementations()
-	end, "Goto Implementation")
-	map("n", "gy", function()
-		require("telescope.builtin").lsp_type_definitions()
-	end, "Goto Type Definition")
-	map("n", "<leader>cs", function()
-		require("telescope.builtin").lsp_document_symbols()
-	end, "Document Symbols")
-	map("n", "<leader>cS", function()
-		require("telescope.builtin").lsp_dynamic_workspace_symbols()
-	end, "Workspace Symbols")
+	map("n", "gI", "<cmd>FzfLua lsp_implementations<cr>", "Goto Implementation")
+	map("n", "gy", "<cmd>FzfLua lsp_typedefs<cr>", "Goto Type Definition")
+	map("n", "<leader>cs", "<cmd>FzfLua lsp_document_symbols<cr>", "Document Symbols")
+	map("n", "<leader>cS", "<cmd>FzfLua lsp_live_workspace_symbols<cr>", "Workspace Symbols")
 	map("n", "<leader>cl", vim.lsp.codelens.run, "Run Code Lens")
 
 	if client and client.name == "clangd" then
@@ -225,22 +199,20 @@ return {
 		opts = { ui = { border = "rounded" } },
 	},
 	{
-		"mason-org/mason-lspconfig.nvim",
-		lazy = false,
-		dependencies = { "mason-org/mason.nvim", "neovim/nvim-lspconfig" },
-		opts = {
-			ensure_installed = {},
-			automatic_enable = false,
-		},
-	},
-	{
 		"WhoIsSethDaniel/mason-tool-installer.nvim",
-		lazy = false,
+		cmd = {
+			"MasonToolsInstall",
+			"MasonToolsInstallSync",
+			"MasonToolsUpdate",
+			"MasonToolsUpdateSync",
+			"MasonToolsClean",
+		},
 		dependencies = { "mason-org/mason.nvim" },
 		opts = {
-			ensure_installed = mason_tools,
+			ensure_installed = toolchain.install_specs(),
 			auto_update = false,
 			run_on_start = false,
+			integrations = { ["mason-lspconfig"] = false, ["mason-null-ls"] = false, ["mason-nvim-dap"] = false },
 		},
 	},
 	{
@@ -271,6 +243,13 @@ return {
 				},
 				update_in_insert = false,
 				float = { border = "rounded", source = "if_many" },
+				jump = {
+					on_jump = function(diagnostic, buf)
+						if diagnostic then
+							vim.diagnostic.open_float({ bufnr = buf, scope = "cursor", focus = false })
+						end
+					end,
+				},
 			})
 
 			local schemastore = require("schemastore")
@@ -296,13 +275,12 @@ return {
 	{
 		"mfussenegger/nvim-jdtls",
 		ft = { "java" },
-		dependencies = { "saghen/blink.cmp", "mfussenegger/nvim-dap" },
+		dependencies = { "saghen/blink.cmp" },
 		config = function()
 			local group = vim.api.nvim_create_augroup("UserJdtls", { clear = true })
 			local start
 			start = function(args)
-				local scala_root = vim.fs.root(args.buf, { "build.sbt", "build.sc", ".scala-build" })
-				if scala_root then
+				if servers.metals and vim.fs.root(args.buf, scala_markers) then
 					return
 				end
 
@@ -323,34 +301,24 @@ return {
 					return
 				end
 
-				local mason = vim.fn.stdpath("data") .. "/mason"
-				if vim.fn.executable(mason .. "/bin/jdtls") == 0 then
-					require("config.tools").install({ "jdtls" }, function(ok)
-						if ok and vim.api.nvim_buf_is_valid(args.buf) and vim.bo[args.buf].filetype == "java" then
-							vim.api.nvim_buf_call(args.buf, function()
-								start(args)
-							end)
-						end
-					end)
+				local launcher = toolchain.jdtls()
+				if vim.fn.executable(launcher) == 0 then
+					-- Existing machines may still have the previous Mason launcher.
+					launcher = vim.fn.exepath("jdtls")
+				end
+				if launcher == "" then
+					vim.notify("Missing jdtls. Run ./bootstrap.sh --install.", vim.log.levels.ERROR)
 					return
 				end
-				local bundles = {}
-				local java_debug = mason .. "/share/java-debug-adapter/com.microsoft.java.debug.plugin.jar"
-				if vim.fn.filereadable(java_debug) == 1 then
-					table.insert(bundles, java_debug)
-				end
-
 				local config = {
 					cmd = {
-						mason .. "/bin/jdtls",
+						launcher,
 						"-data",
 						vim.fn.stdpath("cache") .. "/jdtls-workspaces/" .. vim.fn.sha256(root):sub(1, 16),
 					},
 					cmd_env = { JAVA_HOME = java.launcher().path },
 					root_dir = root,
 					capabilities = require("blink.cmp").get_lsp_capabilities(),
-					init_options = { bundles = bundles },
-					dap = { hotcodereplace = "auto" },
 					settings = {
 						java = {
 							configuration = { runtimes = java.runtimes() },
@@ -399,83 +367,6 @@ return {
 				end,
 			})
 			if vim.bo.filetype == "java" then
-				start({ buf = vim.api.nvim_get_current_buf() })
-			end
-		end,
-	},
-	{
-		"scalameta/nvim-metals",
-		ft = { "scala", "sbt", "java" },
-		dependencies = { "nvim-lua/plenary.nvim", "saghen/blink.cmp", "mfussenegger/nvim-dap" },
-		config = function()
-			local function start(args)
-				local root = vim.fs.root(args.buf, { "build.sbt", "build.sc", ".scala-build" })
-				if not root and vim.bo[args.buf].filetype == "scala" then
-					root = vim.fs.dirname(vim.api.nvim_buf_get_name(args.buf))
-				end
-				if not root or root == "" then
-					return
-				end
-
-				local config = require("metals").bare_config()
-				config.root_dir = root
-				config.capabilities = require("blink.cmp").get_lsp_capabilities()
-				config.settings = {
-					serverVersion = "1.6.8",
-					showImplicitArguments = true,
-					showImplicitConversionsAndClasses = true,
-					showInferredType = true,
-				}
-				config.on_attach = function()
-					require("metals").setup_dap()
-					local dap = require("dap")
-					dap.configurations.scala = dap.configurations.scala
-						or {
-							{
-								type = "scala",
-								request = "launch",
-								name = "Run or test current Scala file",
-								metals = { runType = "runOrTestFile" },
-							},
-							{
-								type = "scala",
-								request = "launch",
-								name = "Test current Scala target",
-								metals = { runType = "testTarget" },
-							},
-							{
-								type = "scala",
-								request = "attach",
-								name = "Attach to Scala/JVM on 5005",
-								hostName = "localhost",
-								port = 5005,
-							},
-						}
-				end
-				require("config.tools").metals(config.settings.serverVersion, function(ok)
-					if ok and vim.api.nvim_buf_is_valid(args.buf) then
-						vim.api.nvim_buf_call(args.buf, function()
-							require("metals").initialize_or_attach(config)
-						end)
-					end
-				end)
-			end
-
-			vim.api.nvim_create_autocmd("FileType", {
-				group = vim.api.nvim_create_augroup("UserMetals", { clear = true }),
-				pattern = { "scala", "sbt", "java" },
-				callback = start,
-			})
-			vim.api.nvim_create_autocmd("User", {
-				group = "UserMetals",
-				pattern = "LanguageToolsRetry",
-				callback = function()
-					if vim.tbl_contains({ "scala", "sbt", "java" }, vim.bo.filetype) then
-						start({ buf = vim.api.nvim_get_current_buf() })
-					end
-				end,
-			})
-			if vim.tbl_contains({ "scala", "sbt", "java" }, vim.bo.filetype) then
 				start({ buf = vim.api.nvim_get_current_buf() })
 			end
 		end,

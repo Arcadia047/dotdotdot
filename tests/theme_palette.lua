@@ -5,11 +5,8 @@ require("lazy").load({
 		"bufferline.nvim",
 		"blink.cmp",
 		"mason.nvim",
-		"neo-tree.nvim",
-		"telescope.nvim",
+		"fzf-lua",
 		"overseer.nvim",
-		"vim-dadbod-ui",
-		"nvim-dap",
 		"which-key.nvim",
 	},
 })
@@ -34,10 +31,9 @@ local function verify(mode)
 	color("MasonHeader", "bg", p.pine)
 	color("MasonMuted", "fg", p.subtle)
 	color("DiagnosticOk", "fg", p.foam)
-	color("DapBreakpoint", "fg", p.love)
-	color("DapStopped", "fg", p.gold)
-	color("NeoTreeNormal", "bg", p.surface)
-	color("TelescopeNormal", "fg", p.text)
+	color("DiagnosticError", "fg", p.love)
+	color("DiagnosticWarn", "fg", p.gold)
+	color("FzfLuaNormal", "fg", p.text)
 	color("OverseerSUCCESS", "fg", p.foam)
 	color("WhichKeyNormal", "bg", p.surface)
 	local ansi, brights = dofile(repo .. "/theme/palette.lua")(repo .. "/theme/palette.tsv").ansi(p)
@@ -53,7 +49,7 @@ local function verify(mode)
 		)
 		assert(vim.g["terminal_color_" .. (index + 7)] == brights[index], "bright ANSI " .. (index + 7))
 	end
-	print("PASS installed Neovim " .. mode .. " core, completion, Mason, tree, finder, tasks, debugger, help and ANSI")
+	print("PASS installed Neovim " .. mode .. " core, completion, Mason, diagnostics, finder, tasks, help and ANSI")
 end
 
 for _, mode in ipairs({ "light", "dark", "light" }) do

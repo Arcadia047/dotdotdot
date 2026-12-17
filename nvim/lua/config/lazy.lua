@@ -56,6 +56,8 @@ require("lazy").setup({
 				"tohtml",
 				"tutor",
 				"zipPlugin",
+				-- Let the bundled directory browser handle local paths when available.
+				vim.fn.has("nvim-0.13") == 1 and "netrwPlugin" or nil,
 			},
 		},
 	},

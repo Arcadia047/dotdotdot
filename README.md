@@ -2,29 +2,77 @@
 
 A hand-owned Apple Silicon macOS development environment: AeroSpace → Rex → Neovim. Stability and discoverability lead; Rex owns terminal emulation and persistent multiplexing, Neovim owns source-code work, and VS Code remains the rich-notebook exception. Keep local preferences and credentials outside Git.
 
-[Keybindings](KEYBINDINGS.md) · [First-use language tools](LANGUAGE_TOOLS.md) · [Design and historical acceptance](DEVELOPMENT_ENVIRONMENT_PLAN.md) · [Language research](LANGUAGE_TOOLING_RESEARCH.md)
+[Keybindings](KEYBINDINGS.md) · [Language tools](LANGUAGE_TOOLS.md) · [Design and historical acceptance](DEVELOPMENT_ENVIRONMENT_PLAN.md) · [Language research](LANGUAGE_TOOLING_RESEARCH.md)
+
+日常用法（中文） · [zsh 补全和目录跳转](docs/zsh-inventory.md) · [Neovim 与 Rex 工作流](docs/neovim-inventory.md)
 
 ## Install and check
+
+Install Rex.app and its CLI separately. Make sure `rex version` works.
+Bootstrap configures Rex and the final check expects the app and CLI.
+Open the client during setup to apply the bundled font and themes, or run
+`./scripts/configure-rex-client` later with the client connected.
+
+In this checkout on either Mac, preview the changes and then install.
 
 ```sh
 ./bootstrap.sh --dry-run --install
 ./bootstrap.sh --install
+```
+
+Open a **new login shell** in the same checkout before the checks. You can
+use `exec /bin/zsh -l` in the setup tab. This loads Homebrew, libpq and
+the Mason executables into PATH, including `psql`, `shfmt` and `stylua`.
+
+```sh
 ./scripts/check
 ./bootstrap.sh --check
 ```
+
+When migrating a Mac, use the [tool ownership and upgrade guide](LANGUAGE_TOOLS.md#updates-and-migration).
+A Git update and a Neovim restart alone can leave new language tools missing
+and old Mason executables ahead of Homebrew.
+
+`--install` prepares the [selected language tools](LANGUAGE_TOOLS.md) and syntax parsers up front. Opening a file only uses installed tools. [Saving and formatting](LANGUAGE_TOOLS.md#saving-and-formatting) are separate in unconfigured projects. Use `Space cf` to format and `Space co` to organize imports. Run `python3 tests/first_use.py --installed` to check server startup, diagnostics and formatting in temporary projects.
 
 Bootstrap backs up conflicting paths before linking. It links `~/.config/rex/init.lua` individually (leaving machine-local Rex files like `ssh_config` and `terminfo-hosts` outside Git) and runs `rex terminfo setup` and `rex skill setup` when `rex` is installed. Running bootstrap twice leaves links unchanged.
 
 `./scripts/check` runs syntax/style checks and disposable-home regression tests for Rex `init.lua` bindings (`rex config check`), Neovim OSC 7577 resume signing, Ghostty palette parity, Java selection, shell theme refresh, and bootstrap idempotence. It needs Python, Neovim, ShellCheck, StyLua, and shfmt (Brewfile plus Mason). It does not run project code or affect live sessions.
 
-`./bootstrap.sh --check` inspects this machine's commands, package declarations, links, Rex config/terminfo/skills, and Java selection. A successful doctor establishes installation state, not GUI key delivery or language-server/debugger acceptance.
+`./bootstrap.sh --check` inspects this machine's commands, package declarations, links, Rex config/terminfo/skills, Java selection and each required editor tool. It checks installation state. The interactive tests below exercise the running tools.
+
+## Daily workflow
+
+- **Quick lookup or CLI work** — use an ordinary Rex tab. From the checkout
+  run `v`, then `Space Space` for a filename or `Space /` for literal text.
+  In the latter, `Ctrl-G` narrows the results by path. [Examples and timing](docs/interaction-latency.md#first-useful-search-result)
+- **Two independent tickets** — give each a [worktree and named Rex session](docs/adr/0001-isolate-parallel-ticket-work.md).
+  Point the agent at the same checkout. Use `Ctrl-a s` to pick a Rex session,
+  `Shift-Left/Right` for its tabs and `Ctrl-h/l` for files in Neovim.
+- **Long-running services** — put them in a separate session. Leave the
+  process and Rex Server running when closing the client. Start services
+  again after a reboot.
+- **Run or test** — `Space t` tests the current Go, Maven Java or Python
+  context. After editing the implementation, `Space T` repeats that test in
+  this checkout. `Space rr` still runs the current program or task.
+  [Testing and output](KEYBINDINGS.md#running-and-testing)
+- **Jump to a directory** — `cd path` follows a path. `up payments` jumps to
+  an ancestor called `payments`. `up` lists all parents. Use `z payments`
+  to jump across projects.
 
 ## Rex terminal and multiplexing
 
 Rex replaces both WezTerm and tmux with a native macOS client (`libghostty` renderer) backed by the persistent Rex Server:
 
-- **Hybrid keybindings (`rex/init.lua`):** `Ctrl-h/l` cycles Neovim file buffers (unbound in Rex); `Ctrl-k/j` and `Shift-Left/Right` switch Rex tabs from Neovim, shells, or pickers; `Ctrl-a` preserves tmux-style splits, non-wrapping focus (`h/j/k/l`), pane moves (`H/J/K/L`), exclusive resize mode (`r`), copy mode (`[`), and cwd-aware new tabs (`c` via the `new_task` action) alongside native macOS `Cmd` shortcuts (`Cmd-T`, `Cmd-W`, `Cmd-D`, `Cmd-1…9`, `Cmd-Shift-P`, `Cmd-Z` Undo Close). See [keybindings](KEYBINDINGS.md).
-- **Session & Neovim resume:** Rex Server persists sessions, tabs, panes, working directories, and ~64 MiB scrollback across app closes and server restarts. `nvim/lua/config/rex_resume.lua` hooks `persistence.nvim` (`SessionWritePost`, `FocusLost`, and debounced `BufWritePost`) to sign and emit `OSC 7577` resume reports, trusted by `resume.trust.nvim` in `rex/init.lua` strictly under `~/.local/state/nvim/sessions`.
+- **Keyboard** — `Shift-Left/Right` changes Rex tabs even inside a picker.
+  `Ctrl-h/l` cycles files in Neovim. `Ctrl-j/k` goes to the foreground program.
+  `Ctrl-a` keeps the split, focus, resize, copy and new-tab commands alongside
+  the native macOS shortcuts. See [keybindings](KEYBINDINGS.md).
+- **Resuming work** — reconnecting to a live Rex Server keeps the running
+  processes. If Neovim exited, run `v` in the same directory or use `Space sl`
+  to restore a saved editor layout. When Rex restarts its server it can also
+  [replay the last reported Neovim session](docs/adr/0003-navigation-and-editor-scope.md#recovery-checks).
+  Use swap recovery for unsaved text and relaunch services after reboot.
 - **Client themes & settings (`rex/client-settings.json`):** `scripts/configure-rex-client` (run automatically by `bootstrap.sh` when `Rex.app` is connected) imports both generated Rosé Pine Ghostty themes and applies `auto` appearance, `Maple Mono NL NFM` at 20pt, and ligatures off.
 - **Terminfo & agent integration:** `rex terminfo setup` installs `xterm-rex` and an SSH downgrade guard (`TERM=xterm-256color` for hosts without `xterm-rex`). `rex skill setup` maintains `~/.agents/skills/rex` and `~/.claude/skills/rex` so coding agents (including Antigravity, Claude Code, and Codex) can control Rex via `$REX_BLOCK`.
 
@@ -58,19 +106,21 @@ yank and exit.
 ## Editor recovery and reversible removal
 
 Neovim's persistent undo preserves saved edit history across restarts.
-`Space uu` opens the on-demand undo-tree panel to inspect and revisit branches;
-`?` shows its controls. Undo reaches the oldest retained state, not necessarily
-the beginning of a file's lifetime. Native swap files separately protect unsaved
+`Space uu` opens the [bundled undo tree](https://neovim.io/doc/user/plugins/#package-undotree).
+Moving with `j` or `k` changes the edit state immediately. Close with `q`.
+Use `:FzfLua undotree` to preview changes before choosing a state.
+Native swap files separately protect unsaved
 edits after a crash. They live under Neovim's private state directory instead of
 beside source files. Follow the native recovery prompt or run `nvim -r path`,
 inspect the recovered buffer, and save it deliberately. Recovery is periodic,
 so very recent keystrokes may not have been flushed before a crash.
 
-Neo-tree's `d` moves files to macOS Trash; `D` explicitly selects permanent
-deletion. Both retain confirmation. `U` opens Trash in Finder for restoration,
-because the plugin does not implement macOS restore. In the shell, use the
-system's `trash path...`; native `rm` remains unchanged. No separate trash service
-or deletion ledger is maintained.
+On Neovim 0.13, press `-` or `Space e` to see the current file in its
+[directory](https://neovim.io/doc/user/plugins/#dir-mappings). Press `Space e` again
+to return. In that listing, `d` asks to move the highlighted item to macOS
+Trash. Cancel is the default. `U` opens Trash in Finder for restoration.
+Older Neovim versions use `:Explore` with its own keys. In the shell, use
+`trash path...` for reversible removal.
 
 ## Shell workflow
 
@@ -82,9 +132,10 @@ provide search menus; zsh-autosuggestions offers advisory history hints.
   Tab behaves the same whether a grey hint is visible or still arriving.
 - **Right** at the end accepts the grey history hint. **Ctrl-F** moves forward
   inside a command and accepts a hint at the end. Hints never execute commands.
-- **cd** uses native zsh paths and options. Complete a partial directory with
-  Tab; ambiguous prefixes require selection. **z** explicitly jumps to a learned
-  directory; **zi** opens the learned-directory picker.
+- **cd** follows paths and completes prefixes with Tab. Bare names run commands.
+  **up** offers the parents of the current directory. `up name` accepts an exact
+  ancestor name and offers a choice for duplicates. Tab completes ancestor names.
+  **z** jumps to a learned directory and **zi** opens its picker.
 - **Up/Down** recalls this shell's history, searching by the prefix already typed.
   **Ctrl-R** searches the shared history, including commands from other open
   panes. A read-only native zsh history view supplies the same local file to fzf
@@ -92,6 +143,11 @@ provide search menus; zsh-autosuggestions offers advisory history hints.
   remotely.
 - **Ctrl-T** inserts selected file paths with quoting; **Alt-C** picks a directory
   while retaining a pending command. Esc cancels a picker.
+
+In repositories with more than 10,000 Git index entries, [Powerlevel10k](.p10k.zsh)
+keeps the branch and upstream indicators while skipping the working-tree scan.
+`…` means changes were not fully checked. `*…` indicates known staged changes.
+Use `git status` or `lg` for the full picture. See [prompt timings and the temporary override](docs/interaction-latency.md#compare-git-status-in-the-prompt).
 
 Completion initialization validates its native cache when each shell starts,
 so newly installed completion files appear without manual intervention.
@@ -156,12 +212,20 @@ column.
 1. Run `./scripts/check`, then `./bootstrap.sh --check`.
 2. Check `rex version`, `rex config check`, `rex keymap`, and `rex terminfo status` after a Rex update.
 3. Run `python3 tests/theme_palette.py` for Rex Ghostty theme parity and installed Neovim plugin palette checks. Run `python3 tests/shell_completion.py` and `python3 tests/shell_workflow.py` for real-key shell completion, `precmd` theme transitions, and history checks.
-4. Run `python3 tests/neovim_workflow.py` after editor workflow changes. It uses a private PTY and real installed plugins/LSPs with temporary fixtures/state. Automatic completion suggests open project names; `Ctrl-Space` requests broader LSP results and `Ctrl-x Ctrl-s` requests snippets. `Space r r` saves pending files in the current project before running. See [keybindings](KEYBINDINGS.md#neovim-completion-and-running).
-5. Open a Java project and check the attached jdtls client's `cmd_env.JAVA_HOME`, project runtime, completion, and a main-class debugger session. Repeat language acceptance only for tooling changed by an update.
+4. Run `python3 tests/neovim_workflow.py` after editor workflow changes. It uses a private PTY and real installed plugins/LSPs with temporary fixtures/state. Automatic completion suggests open project names; `Ctrl-Space` requests broader LSP results and `Ctrl-x Ctrl-s` requests snippets. `Space rr` and `Space t` save pending edits in the current project. `Space T` repeats the test even after a normal run. See [keybindings](KEYBINDINGS.md#neovim-completion-and-running).
+5. Run `python3 tests/first_use.py --installed` after changing language tools. In a Java project check the jdtls client’s `cmd_env.JAVA_HOME`, project runtime and completion.
 
 Use `./scripts/benchmark-startup` for repeated shell/editor startup measurements. It redirects transient state to a temporary directory and preserves installed plugin data. Caches are warmed in the temporary directory. The shell measurement excludes machine-local interactive overrides; the report names that boundary. Compare medians on the same machine before considering performance changes.
 
 Plugin commits are recorded in `nvim/lazy-lock.json`. Homebrew and Mason tool versions are not fully locked; installation consistency is not a promise of byte-for-byte reproducibility. Review upgrades intentionally and record the actual build plus acceptance results. Dated results in the design document describe earlier versions.
+
+---
+
+## Historical checks
+
+The entries below describe previous configurations, including tmux,
+Telescope, Neo-tree and debugging plugins. Use the [current shortcuts](KEYBINDINGS.md)
+and the [current plugin inventory](docs/neovim-inventory.md) for this checkout.
 
 ## Palette consistency repair — 2026-10-08
 
@@ -268,9 +332,8 @@ This historical pane model is superseded by the buffer/task model in [KEYBINDING
 - Machine doctor passed with the same pre-existing modified-submodule warning. New Neovim instances load the complete mappings; already-running editors were not restarted. Hardware/macOS event delivery and remote SSH configuration are outside the automated PTY test.
 
 
-Language tools now install on first opening a configured filetype; see
-[LANGUAGE_TOOLS.md](LANGUAGE_TOOLS.md) for supported types, CUDA build requirements,
-status/retry commands, and fresh-install verification. Neo-tree no longer captures
+The first-open installation policy in this historical check was superseded by
+[setup-time installation](LANGUAGE_TOOLS.md). Neo-tree no longer captures
 Space, so Which-key's `Space b` menu shows **Close Current Buffer** (`Space b d`).
 
 

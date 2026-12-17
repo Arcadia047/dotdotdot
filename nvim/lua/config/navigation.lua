@@ -1,11 +1,11 @@
 local M = {}
 local directions = { h = "Left", j = "Down", k = "Up", l = "Right" }
 
--- Buffer commands act in an editing window, even when invoked from Neo-tree
--- or a task panel. Never replace a sidebar with an ordinary file buffer.
+-- Buffer commands can leave a directory listing, but keep task panels open.
 function M.in_editor(action)
 	local function is_editor(win)
-		return vim.api.nvim_win_get_config(win).relative == "" and vim.bo[vim.api.nvim_win_get_buf(win)].buftype == ""
+		local buf = vim.bo[vim.api.nvim_win_get_buf(win)]
+		return vim.api.nvim_win_get_config(win).relative == "" and (buf.buftype == "" or buf.filetype == "directory")
 	end
 	local current = vim.api.nvim_get_current_win()
 	if not is_editor(current) then

@@ -23,7 +23,7 @@ Links this repository into $HOME and backs up conflicting paths under:
 Options:
   --dry-run   Show actions without changing the machine
   --install   Install Homebrew when needed, then all declared apps and tools
-  --check     Read-only report for dependencies, links, Rex, and Java
+  --check     Read-only report for dependencies, links, Rex, Java and editor tools
   -h, --help  Show this help message
 
 Examples:
@@ -128,8 +128,6 @@ configure_homebrew() {
 }
 
 install_brew_bundles() {
-  run "$brew_bin" tap hashicorp/tap
-  run "$brew_bin" trust --formula hashicorp/tap/terraform
   run env HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" bundle --no-upgrade --file "$repo_root/Brewfile"
   if [[ -r "$machine_brewfile" ]]; then
     run env HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" bundle --no-upgrade --file "$machine_brewfile"
@@ -283,14 +281,10 @@ configure_runtime_environment() {
     export JAVA_HOME="$java_home"
     export PATH="$JAVA_HOME/bin:$PATH"
   fi
-  export PATH="$HOME/Library/Application Support/Coursier/bin:$HOME/.local/share/nvim/mason/bin:$HOMEBREW_PREFIX/opt/libpq/bin:$PATH"
+  export PATH="$HOMEBREW_PREFIX/opt/python@3.14/libexec/bin:$HOMEBREW_PREFIX/opt/libpq/bin:$PATH"
 }
 
 install_runtime_tools() {
-  local metals_dir="${XDG_CACHE_HOME:-$HOME/.cache}/nvim/nvim-metals"
-  local metals_version="1.6.8"
-  local metals_version_file="$metals_dir/.version"
-
   # Node 25+/26 unbundled Corepack; disable fnm's corepack hook during install.
   run env FNM_COREPACK_ENABLED=false fnm install --lts
   run fnm default lts-latest
@@ -298,22 +292,15 @@ install_runtime_tools() {
     eval "$(fnm env --shell bash)"
   fi
   run fnm use default
-  if ! command -v scala-cli >/dev/null 2>&1; then
-    run coursier install scala-cli:1.11.0
-  fi
-  if [[ ! -x "$metals_dir/metals" || ! -r "$metals_version_file" || "$(<"$metals_version_file")" != "$metals_version" ]]; then
-    run mkdir -p "$metals_dir"
-    run coursier bootstrap --java-opt -Xss4m --java-opt -Xms100m "org.scalameta:metals_2.13:${metals_version}" -o "$metals_dir/metals" -f
-    if ((dry_run)); then
-      log "[dry-run] record Metals $metals_version in $metals_version_file"
-    else
-      printf '%s\n' "$metals_version" >"$metals_version_file"
-    fi
-  fi
 
+  install_editor_tools
+}
+
+install_editor_tools() {
   run fnm exec --using=default nvim --headless "+Lazy! restore" +qa
   run fnm exec --using=default nvim --headless "+lua print('Neovim startup OK')" "+lua if vim.v.errmsg ~= '' then vim.cmd('cquit') end" +qa
-  run fnm exec --using=default nvim --headless "+MasonToolsInstallSync" "+lua if vim.v.errmsg ~= '' then vim.cmd('cquit') end" +qa
+  run fnm exec --using=default nvim --headless "+lua require('config.toolchain').install()" "+lua if vim.v.errmsg ~= '' then vim.cmd('cquit') end" +qa
+  run nvim --headless -u NONE -i NONE -n -l "$repo_root/scripts/check-toolchain.lua"
   run fnm exec --using=default nvim --headless "+TSInstallConfigured" "+lua if vim.v.errmsg ~= '' then vim.cmd('cquit') end" +qa
 }
 
@@ -419,13 +406,12 @@ check_java() {
   fi
 }
 
-check_metals() {
-  local metals_dir="${XDG_CACHE_HOME:-$HOME/.cache}/nvim/nvim-metals"
-  local expected_version="1.6.8"
-  if [[ -x "$metals_dir/metals" && -r "$metals_dir/.version" && "$(<"$metals_dir/.version")" == "$expected_version" ]]; then
-    check_ok "Metals $expected_version"
+check_editor_tools() {
+  local details
+  if details="$(nvim --headless -u NONE -i NONE -n -l "$repo_root/scripts/check-toolchain.lua" 2>&1)"; then
+    check_ok "$details"
   else
-    check_bad "Metals $expected_version ($metals_dir/metals)"
+    check_bad "$details"
   fi
 }
 
@@ -439,9 +425,7 @@ check_installation() {
     check_ok "Homebrew ($HOMEBREW_PREFIX)"
   fi
 
-  # Mirror the login-shell PATH that zsh/env.zsh builds, so command checks
-  # reflect what an actual shell on this machine sees (e.g. coursier-installed
-  # tools like scala-cli, mason adapters).
+  # Include machine-local commands and the runtimes used during setup.
   local _dotdotdot_path_entry
   local _dotdotdot_java_home=""
   if [[ -r "$machine_config" ]]; then
@@ -450,17 +434,23 @@ check_installation() {
   for _dotdotdot_path_entry in \
     "$HOME/.local/bin" \
     "$HOME/go/bin" \
-    "$HOME/Library/Application Support/Coursier/bin" \
+    "${HOMEBREW_PREFIX:-/opt/homebrew}/opt/python@3.14/libexec/bin" \
     "$HOME/.bun/bin" \
     "${_dotdotdot_java_home:-/nonexistent}/bin" \
-    "$HOME/.local/share/nvim/mason/bin"; do
+    "${XDG_DATA_HOME:-$HOME/.local/share}/nvim/mason/bin"; do
     [[ -d "$_dotdotdot_path_entry" ]] && PATH="$_dotdotdot_path_entry:$PATH"
   done
   export PATH
 
-  for command_name in aerospace brew clang cmake codelldb coursier debugpy-adapter detekt direnv dlv fd fnm fzf git go intellij-server java js-debug-adapter kotlin kotlin-debug-adapter kotlinc ktlint lazygit lua make mvn node npm nvim psql python3 rex rg scala-cli shellcheck sqlite3 terraform terraform-ls tflint zoxide zsh; do
+  for command_name in aerospace brew clang cmake direnv fd fnm fzf git go gofmt java kotlin kotlinc lazygit lua make mvn nvim psql python3 rex rg shellcheck sqlite3 zoxide zsh; do
     check_command "$command_name"
   done
+  # The shell that launched a fresh install has not loaded the new zsh profile.
+  if fnm exec --using=default /bin/sh -c 'command -v node && command -v npm' >/dev/null 2>&1; then
+    check_ok "Node and npm (fnm default)"
+  else
+    check_bad "Node and npm (fnm default)"
+  fi
 
   check_link "$repo_root/nvim" "$HOME/.config/nvim"
   check_link "$repo_root/rex/init.lua" "$HOME/.config/rex/init.lua"
@@ -472,8 +462,7 @@ check_installation() {
   check_handy
 
   check_java
-  check_metals
-  check_file "Java debug adapter bundle" "${XDG_DATA_HOME:-$HOME/.local/share}/nvim/mason/share/java-debug-adapter/com.microsoft.java.debug.plugin.jar"
+  check_editor_tools
 
   if [[ -n "$brew_bin" ]] && ! env HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" bundle check --no-upgrade --file "$repo_root/Brewfile"; then
     check_bad "shared Brewfile dependencies"

@@ -43,7 +43,7 @@ unsetopt SHARE_HISTORY INC_APPEND_HISTORY_TIME
 setopt INC_APPEND_HISTORY
 
 setopt ALWAYS_TO_END
-setopt AUTO_CD
+unsetopt AUTO_CD
 setopt AUTO_MENU
 setopt AUTO_PUSHD
 setopt COMPLETE_IN_WORD
@@ -106,6 +106,7 @@ comp-rebuild() {
   rm -f -- "$ZSH_COMPDUMP" "$ZSH_COMPDUMP.zwc"
   compinit -d "$ZSH_COMPDUMP"
   compdef _dotdotdot_npm_completion npm
+  compdef _dotdotdot_complete_up up
 }
 
 # fzf provides Ctrl-R history search, Ctrl-T file insertion, and Alt-C directory search.
@@ -169,6 +170,7 @@ source "${${(%):-%x}:A:h}/zsh/node.zsh"
 # Native cd handles paths; z/zi explicitly request learned directory jumping.
 unfunction cd cdi 2>/dev/null
 compdef _cd cd
+source "${${(%):-%x}:A:h}/zsh/navigation.zsh"
 (( $+commands[direnv] )) && eval "$(direnv hook zsh)"
 (( $+commands[zoxide] )) && eval "$(zoxide init zsh)"
 

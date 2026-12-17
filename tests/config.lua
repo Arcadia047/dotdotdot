@@ -15,7 +15,7 @@ local function equal(actual, expected)
 end
 package.path = repo .. "/nvim/lua/?.lua;" .. package.path
 
-check("rex hybrid keybindings preserve muscle memory and leave ctrl+h/l unbound", function()
+check("Rex uses Shift arrows for tabs and passes Ctrl-h/j/k/l through", function()
 	local bindings, modes, actions_registered, settings = {}, {}, {}, {}
 	_G.rex = {
 		bind = function(key_spec, action, args)
@@ -40,8 +40,8 @@ check("rex hybrid keybindings preserve muscle memory and leave ctrl+h/l unbound"
 	_G.rex = nil
 	equal(bindings["ctrl+h"], nil)
 	equal(bindings["ctrl+l"], nil)
-	equal(bindings["ctrl+j"].action, "client.tab.next")
-	equal(bindings["ctrl+k"].action, "client.tab.previous")
+	equal(bindings["ctrl+j"], nil)
+	equal(bindings["ctrl+k"], nil)
 	equal(bindings["shift+left"].action, "client.tab.previous")
 	equal(bindings["shift+right"].action, "client.tab.next")
 	equal(bindings["ctrl+a>c"].action, "new_task")

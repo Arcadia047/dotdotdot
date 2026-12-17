@@ -1,10 +1,5 @@
--- Hybrid Rex configuration: files stay in Neovim buffers (Ctrl-h/l),
--- tasks live in native Rex tabs (Ctrl-k/j, Shift-Left/Right, Cmd-T/W/1..9),
--- and Ctrl-a preserves tmux-style split/focus/resize/copy muscle memory.
-
--- Primary task switching (Ctrl-h/l remain unbound for Neovim and zsh).
-rex.bind("ctrl+j", "client.tab.next")
-rex.bind("ctrl+k", "client.tab.previous")
+-- A ticket can have several tabs in one session. Pass Ctrl-h/j/k/l
+-- through to the foreground application. Ctrl-a still controls panes.
 rex.bind("shift+left", "client.tab.previous")
 rex.bind("shift+right", "client.tab.next")
 

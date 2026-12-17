@@ -1,32 +1,33 @@
--- Install only the tools selected by this configuration for an opened filetype.
+-- Bootstrap provisions the default tools. Opening a file only starts available servers.
 -- Project configuration still decides which formatter/linter is allowed to run.
 local M = {}
 local servers = {}
 local jobs = {}
+local registry = require("mason-registry")
 local registry_waiters
 local extra = {
 	python = { "ruff" },
-	go = { "goimports", "gofumpt" },
 	javascript = { "prettier", "biome" },
 	javascriptreact = { "prettier", "biome" },
 	typescript = { "prettier", "biome" },
 	typescriptreact = { "prettier", "biome" },
-	json = { "prettier", "biome" },
-	jsonc = { "prettier", "biome" },
+	json = { "prettier" },
+	jsonc = { "prettier" },
 	html = { "prettier" },
 	css = { "prettier" },
 	scss = { "prettier" },
-	yaml = { "prettier" },
-	markdown = { "prettier" },
+	yaml = { "prettier", "yamllint" },
+	markdown = { "prettier", "markdownlint-cli2" },
 	lua = { "stylua" },
-	sh = { "shfmt", "shellcheck" },
-	bash = { "shfmt", "shellcheck" },
+	sh = { "shfmt" },
+	bash = { "shfmt" },
+	zsh = { "shfmt" },
 	c = { "clang-format" },
 	cpp = { "clang-format" },
 	objc = { "clang-format" },
 	objcpp = { "clang-format" },
 	cuda = { "clang-format" },
-	java = { "jdtls", "java-debug-adapter", "google-java-format" },
+	java = { "checkstyle", "google-java-format" },
 	kotlin = { "ktlint", "detekt" },
 	sql = { "sqlfluff" },
 	toml = { "taplo" },
@@ -46,7 +47,7 @@ local function refresh(callback)
 		return
 	end
 	registry_waiters = { callback }
-	require("mason-registry").refresh(function()
+	registry.refresh(function()
 		vim.schedule(function()
 			local callbacks = registry_waiters
 			registry_waiters = nil
@@ -72,7 +73,6 @@ function M.install(names, callback)
 			callback(success)
 		end
 	end
-	local registry = require("mason-registry")
 	for _, name in ipairs(names) do
 		if registry.is_installed(name) then
 			complete(true)
@@ -140,71 +140,24 @@ function M.install(names, callback)
 	end
 end
 
--- Metals uses the existing pinned Coursier bootstrap/cache, rather than a
--- second Mason installation. Java and Coursier remain machine prerequisites.
-function M.metals(version, callback)
-	local directory = vim.fn.stdpath("cache") .. "/nvim-metals"
-	local path = directory .. "/metals"
-	if vim.fn.executable(path) == 1 then
-		callback(true)
-		return
-	end
-	local name = "@metals"
-	if jobs[name] then
-		if jobs[name].failed then
-			callback(false)
-		else
-			table.insert(jobs[name].callbacks, callback)
-		end
-		return
-	end
-	jobs[name] = { callbacks = { callback } }
-	local function finish(ok)
-		local callbacks = jobs[name].callbacks
-		if ok then
-			jobs[name] = nil
-		else
-			jobs[name] = { failed = true }
-		end
-		for _, fn in ipairs(callbacks) do
-			fn(ok)
-		end
-	end
-	local coursier = vim.fn.executable("coursier") == 1 and "coursier" or "cs"
-	if vim.fn.executable(coursier) == 0 or vim.fn.executable("java") == 0 then
-		notify("Metals needs Java and Coursier. Run bootstrap, then :ToolingInstall to retry.", vim.log.levels.ERROR)
-		finish(false)
-		return
-	end
-	vim.fn.mkdir(directory, "p")
-	local temporary = path .. "." .. vim.fn.getpid() .. ".tmp"
-	notify("Installing Metals " .. version .. "…")
-	vim.system({
-		coursier,
-		"bootstrap",
-		"--java-opt",
-		"-Xss4m",
-		"--java-opt",
-		"-Xms100m",
-		"org.scalameta:metals_2.13:" .. version,
-		"-o",
-		temporary,
-		"-f",
-	}, { text = true }, function(result)
-		vim.schedule(function()
-			local ok = result.code == 0 and vim.uv.fs_rename(temporary, path) ~= nil
-			if ok then
-				vim.fn.writefile({ version }, directory .. "/.version")
-			else
-				vim.uv.fs_unlink(temporary)
-				notify(
-					"Metals installation failed; :ToolingInstall retries. " .. (result.stderr or ""),
-					vim.log.levels.ERROR
-				)
+-- Mason publishes the Neovim server name in each package spec. Build the
+-- lookup once per registry revision, including optional language servers.
+local server_packages
+registry:on("update:success", function()
+	server_packages = nil
+end)
+
+local function lsp_packages()
+	if not server_packages then
+		server_packages = {}
+		for _, spec in ipairs(registry.get_all_package_specs()) do
+			local name = vim.tbl_get(spec, "neovim", "lspconfig")
+			if name then
+				server_packages[name] = spec.name
 			end
-			finish(ok)
-		end)
-	end)
+		end
+	end
+	return server_packages
 end
 
 local function server_ready(name, bufnr, mapping)
@@ -218,7 +171,6 @@ local function server_ready(name, bufnr, mapping)
 	-- Native launchers choose a project-local binary at startup. Mason's package
 	-- metadata supplies executable names without duplicating upstream commands.
 	local package_name = mapping[name]
-	local registry = require("mason-registry")
 	if not package_name or registry.is_installed(package_name) then
 		return true
 	end
@@ -244,10 +196,14 @@ end
 function M.requirements(bufnr)
 	local ft = vim.bo[bufnr].filetype
 	local packages, names = {}, {}
-	local mapping = require("mason-lspconfig.mappings").get_mason_map().lspconfig_to_package
+	local mapping = lsp_packages()
 	for name in pairs(servers) do
 		local config = vim.lsp.config[name]
-		if config and vim.tbl_contains(config.filetypes or {}, ft) then
+		if
+			config
+			and vim.tbl_contains(config.filetypes or {}, ft)
+			and (name ~= "biome" or vim.fs.root(bufnr, { "biome.json", "biome.jsonc" }))
+		then
 			table.insert(names, name)
 			if not server_ready(name, bufnr, mapping) and mapping[name] then
 				packages[mapping[name]] = true
@@ -256,7 +212,7 @@ function M.requirements(bufnr)
 	end
 	for _, name in ipairs(extra[ft] or {}) do
 		-- Tools already provided by the machine or project need no second copy.
-		if vim.fn.executable(name) == 0 and not require("mason-registry").is_installed(name) then
+		if vim.fn.executable(name) == 0 and not registry.is_installed(name) then
 			packages[name] = true
 		end
 	end
@@ -265,7 +221,7 @@ function M.requirements(bufnr)
 	return result, names
 end
 
-function M.ensure(bufnr)
+function M.ensure(bufnr, install)
 	if not vim.api.nvim_buf_is_valid(bufnr) or vim.bo[bufnr].buftype ~= "" or vim.bo[bufnr].filetype == "" then
 		return
 	end
@@ -285,7 +241,7 @@ function M.ensure(bufnr)
 			return
 		end
 		local packages, names = M.requirements(bufnr)
-		local mapping = require("mason-lspconfig.mappings").get_mason_map().lspconfig_to_package
+		local mapping = lsp_packages()
 		-- Enable each available server independently of unrelated tool failures.
 		local function enable_ready()
 			for _, name in ipairs(names) do
@@ -295,11 +251,13 @@ function M.ensure(bufnr)
 			end
 		end
 		enable_ready()
-		for _, package in ipairs(packages) do
-			M.install({ package }, enable_ready)
+		if install then
+			for _, package in ipairs(packages) do
+				M.install({ package }, enable_ready)
+			end
 		end
 	end
-	if #require("mason-registry").get_all_package_names() == 0 then
+	if install and #registry.get_all_package_names() == 0 then
 		refresh(ensure)
 	else
 		ensure()
@@ -322,11 +280,22 @@ function M.setup(configured_servers)
 				jobs[name] = nil
 			end
 		end
-		M.ensure(vim.api.nvim_get_current_buf())
+		M.ensure(vim.api.nvim_get_current_buf(), true)
 		vim.api.nvim_exec_autocmds("User", { pattern = "LanguageToolsRetry" })
 	end, { desc = "Install/retry language tools for the current filetype" })
 	vim.api.nvim_create_user_command("ToolingInfo", function()
 		local packages, names = M.requirements(0)
+		if vim.bo.filetype == "java" then
+			table.insert(names, "jdtls")
+			if vim.fn.executable(require("config.toolchain").jdtls()) == 0 then
+				table.insert(packages, "Homebrew jdtls")
+			end
+		elseif vim.bo.filetype == "sh" or vim.bo.filetype == "bash" then
+			if vim.fn.executable(require("config.toolchain").shellcheck()) == 0 then
+				table.insert(packages, "Homebrew ShellCheck")
+			end
+		end
+		table.sort(names)
 		local clients = vim.tbl_map(function(c)
 			return c.name
 		end, vim.lsp.get_clients({ bufnr = 0 }))

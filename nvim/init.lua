@@ -13,3 +13,9 @@ require("config.keymaps")
 require("config.autocmds")
 require("config.rex_resume").setup()
 require("config.lazy")
+-- lazy.nvim rebuilds the runtime path, so add bundled packages afterwards.
+if vim.fn.has("nvim-0.12") == 1 then
+	vim.cmd.packadd("nvim.undotree")
+else
+	vim.api.nvim_create_user_command("Undotree", "FzfLua undotree", {})
+end

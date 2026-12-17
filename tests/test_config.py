@@ -50,9 +50,33 @@ class Configuration(unittest.TestCase):
         print(self.run_command([NVIM, '--headless', '-u', 'NONE', '-i', 'NONE', '-n',
                                 '-l', str(REPO/'tests/registers.lua')]))
 
-    def test_first_use_tool_installer(self):
+    def test_explicit_tool_installer(self):
         print(self.run_command([NVIM, '--headless', '-u', 'NONE', '-i', 'NONE', '-n',
                                 '-l', str(REPO/'tests/tooling.lua')]))
+
+    def test_toolchain_doctor_rejects_empty_or_broken_mason_even_with_host_tools(self):
+        self.env['XDG_DATA_HOME'] = str(self.root/'data')
+        command = [NVIM, '--headless', '-u', 'NONE', '-i', 'NONE', '-n',
+                   '-l', str(REPO/'scripts/check-toolchain.lua')]
+        missing = self.run_command(command, success=False)
+        for name in ('pyright-langserver', 'ruff', 'gopls', 'checkstyle', 'intellij-server',
+                     'clangd', 'sqls', 'sqlfluff', 'bash-language-server', 'shfmt',
+                     'vscode-json-language-server', 'yaml-language-server', 'taplo',
+                     'marksman', 'markdownlint-cli2', 'prettier', 'Homebrew jdtls', 'Homebrew ShellCheck',
+                     'vtsls', 'vscode-eslint-language-server', 'vscode-html-language-server',
+                     'vscode-css-language-server', 'tailwindcss-language-server',
+                     'emmet-language-server', 'biome'):
+            self.assertIn(name, missing)
+        for name in ('terraform-ls', 'lua-language-server', 'java-debug-adapter', 'goimports', 'gofumpt'):
+            self.assertNotIn(name, missing)
+        root = self.root/'data/nvim/mason'
+        (root/'bin').mkdir(parents=True)
+        (root/'packages/ruff').mkdir(parents=True)
+        (root/'packages/ruff/mason-receipt.json').write_text('{}')
+        (root/'bin/ruff').symlink_to(self.root/'absent')
+        self.assertIn('ruff (ruff)', self.run_command(command, success=False))
+        (self.root/'absent').symlink_to('/usr/bin/true')
+        self.assertNotIn('ruff (ruff)', self.run_command(command, success=False))
 
     def test_editor_project_save_boundaries(self):
         print(self.run_command([NVIM, '--headless', '-u', 'NONE', '-i', 'NONE', '-n',
@@ -119,6 +143,23 @@ vim.cmd("qa!")
 ''')
         self.run_command([NVIM, '--headless', '-u', 'NONE', '-i', 'NONE', '-l', str(script)])
         self.assertEqual(source.read_text(), 'second save\n')
+
+    def test_git_prompt_distinguishes_unchecked_changes_from_clean(self):
+        output = self.run_command(['/bin/zsh', '-dfc', '''
+source ./.p10k.zsh
+print -r -- "$POWERLEVEL9K_VCS_MAX_INDEX_SIZE_DIRTY"
+typeset -i VCS_STATUS_HAS_UNSTAGED
+for VCS_STATUS_HAS_UNSTAGED in 0 1 -1; do
+  P9K_CONTENT=topic
+  (( VCS_STATUS_HAS_UNSTAGED == 1 )) && P9K_CONTENT+='*'
+  print -r -- "${(e)POWERLEVEL9K_VCS_CONTENT_EXPANSION}"
+done
+P9K_CONTENT='topic* :⇡'
+print -r -- "${(e)POWERLEVEL9K_VCS_CONTENT_EXPANSION}"
+source ./.p10k.zsh
+print -r -- "${(e)POWERLEVEL9K_VCS_CONTENT_EXPANSION}"
+'''])
+        self.assertEqual(output.splitlines(), ['10000', 'topic', 'topic*', 'topic…', 'topic* ⇡…', 'topic* ⇡…'])
 
     def test_shell_palette_refreshes_on_system_appearance_change(self):
         self.env['FZF_DEFAULT_OPTS'] = '--layout=reverse'

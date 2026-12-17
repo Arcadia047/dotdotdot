@@ -5,158 +5,91 @@ return {
 		opts = {},
 	},
 	{
-		"nvim-telescope/telescope.nvim",
-		cmd = "Telescope",
+		"ibhagwan/fzf-lua",
+		cmd = "FzfLua",
+		opts = function()
+			local actions = require("fzf-lua.actions")
+			return {
+				files = { hidden = true },
+				git = {
+					files = { cmd = "git -c core.quotepath=false ls-files --exclude-standard", git_icons = false },
+				},
+				keymap = {
+					builtin = { true, ["<C-u>"] = "preview-half-page-up", ["<C-d>"] = "preview-half-page-down" },
+				},
+				actions = {
+					files = {
+						true,
+						["ctrl-x"] = actions.file_split,
+						["ctrl-q"] = { prefix = "select-all", fn = actions.file_sel_to_qf },
+					},
+				},
+				-- The buffer picker otherwise uses Ctrl-X to delete a buffer.
+				buffers = { actions = { ["ctrl-x"] = actions.file_split } },
+				previewers = {
+					codeaction = { diff_opts = { algorithm = "patience", ignore_whitespace = true } },
+				},
+				winopts = {
+					on_create = function(win)
+						-- Keep prompt editing in fzf instead of cycling editor buffers.
+						for _, key in ipairs({ "<C-h>", "<C-l>" }) do
+							vim.keymap.set("t", key, key, { buffer = win.bufnr })
+						end
+					end,
+				},
+			}
+		end,
 		keys = {
-			{
-				"<leader><space>",
-				function()
-					require("telescope.builtin").find_files({ hidden = true })
-				end,
-				desc = "Find Files",
-			},
 			{
 				"<leader>/",
 				function()
-					require("telescope.builtin").live_grep()
+					local cwd = vim.fn.getcwd()
+					require("fzf-lua").live_grep_native({
+						cwd = vim.fs.root(0, ".git") or vim.fs.root(cwd, ".git") or cwd,
+						exec_empty_query = false,
+						rg_opts = "--column --line-number --no-heading --color=always --smart-case "
+							.. "--fixed-strings --max-columns=4096 --max-columns-preview -e",
+						-- Live search goes to rg. Ctrl-G switches to fzf, matching
+						-- only the path in each path:line:column:text result.
+						fzf_opts = { ["--delimiter"] = ":", ["--nth"] = "1", ["--wrap"] = true },
+						actions = {
+							["ctrl-g"] = {
+								fn = require("fzf-lua.actions").grep_lgrep,
+								header = function(opts)
+									return opts.is_live and "Filter Paths" or "Search Literal Text"
+								end,
+							},
+						},
+					})
 				end,
-				desc = "Live Grep",
+				desc = "Search Worktree (Literal)",
 			},
+			{ "<leader><space>", "<cmd>FzfLua files<cr>", desc = "Find Files" },
 			{
 				"<leader>fb",
 				function()
 					require("config.navigation").in_editor(function()
-						require("telescope.builtin").buffers()
+						require("fzf-lua").buffers()
 					end)
 				end,
 				desc = "Buffers",
 			},
+			{ "<leader>fc", "<cmd>FzfLua commands<cr>", desc = "Commands" },
+			{ "<leader>fg", "<cmd>FzfLua git_files<cr>", desc = "Git Files" },
+			{ "<leader>fh", "<cmd>FzfLua helptags<cr>", desc = "Help Tags" },
+			{ "<leader>fk", "<cmd>FzfLua keymaps<cr>", desc = "Keymaps" },
+			{ "<leader>fr", "<cmd>FzfLua oldfiles<cr>", desc = "Recent Files" },
 			{
-				"<leader>fc",
+				"<leader>ca",
 				function()
-					require("telescope.builtin").commands()
+					-- A fix belongs to the current selection. Close its temporary
+					-- vim.ui.select handler on cancel as well as on acceptance.
+					require("fzf-lua").lsp_code_actions({ jump1 = false, no_resume = true, silent = true })
 				end,
-				desc = "Commands",
-			},
-			{
-				"<leader>fg",
-				function()
-					require("telescope.builtin").git_files()
-				end,
-				desc = "Git Files",
-			},
-			{
-				"<leader>fh",
-				function()
-					require("telescope.builtin").help_tags()
-				end,
-				desc = "Help Tags",
-			},
-			{
-				"<leader>fk",
-				function()
-					require("telescope.builtin").keymaps()
-				end,
-				desc = "Keymaps",
-			},
-			{
-				"<leader>fr",
-				function()
-					require("telescope.builtin").oldfiles()
-				end,
-				desc = "Recent Files",
+				mode = { "n", "x" },
+				desc = "Code Action (Preview)",
 			},
 		},
-		dependencies = {
-			"nvim-lua/plenary.nvim",
-			{
-				"nvim-telescope/telescope-fzf-native.nvim",
-				build = "make",
-				cond = function()
-					return vim.fn.executable("make") == 1
-				end,
-			},
-		},
-		opts = function()
-			local actions = require("telescope.actions")
-			return {
-				defaults = {
-					prompt_prefix = "> ",
-					selection_caret = "> ",
-					sorting_strategy = "ascending",
-					layout_config = { prompt_position = "top" },
-					mappings = {
-						i = {
-							["<Esc>"] = actions.close,
-							-- Prompts keep text editing; Esc closes the modal.
-							["<C-h>"] = { "<C-h>", type = "command" },
-							["<C-j>"] = function() end,
-							["<C-k>"] = function() end,
-							["<C-l>"] = function() end,
-						},
-					},
-				},
-				pickers = { find_files = { hidden = true } },
-			}
-		end,
-		config = function(_, opts)
-			local telescope = require("telescope")
-			telescope.setup(opts)
-			pcall(telescope.load_extension, "fzf")
-		end,
-	},
-	{
-		"nvim-neo-tree/neo-tree.nvim",
-		branch = "v3.x",
-		cmd = "Neotree",
-		keys = {
-			{ "<leader>e", "<cmd>Neotree toggle reveal<cr>", desc = "File Tree" },
-			{ "-", "<cmd>Neotree reveal<cr>", desc = "Reveal File in Tree" },
-		},
-		dependencies = {
-			"nvim-lua/plenary.nvim",
-			"MunifTanjim/nui.nvim",
-			"nvim-tree/nvim-web-devicons",
-		},
-		opts = {
-			close_if_last_window = true,
-			enable_git_status = true,
-			-- Apple's trash accepts absolute paths but does not recognize `--`.
-			trash = { command = { "/usr/bin/trash" } },
-			filesystem = {
-				bind_to_cwd = false,
-				follow_current_file = { enabled = true },
-				use_libuv_file_watcher = true,
-				filtered_items = {
-					hide_dotfiles = false,
-					hide_gitignored = false,
-				},
-				window = {
-					mappings = {
-						["d"] = "trash",
-						["D"] = "delete",
-						-- Neo-tree cannot restore macOS Trash; Finder owns restoration.
-						["u"] = "none",
-						["U"] = function()
-							vim.system({ "open", vim.fn.expand("~/.Trash") })
-						end,
-					},
-				},
-			},
-			window = {
-				width = 34,
-				-- Space is the shared leader, including Which-key discovery.
-				mappings = { ["<space>"] = "none" },
-			},
-		},
-	},
-	{
-		"mbbill/undotree",
-		cmd = "UndotreeToggle",
-		keys = { { "<leader>uu", "<cmd>UndotreeToggle<cr>", desc = "Undo History" } },
-		init = function()
-			vim.g.undotree_SetFocusWhenToggle = 1
-		end,
 	},
 	{
 		"akinsho/bufferline.nvim",
@@ -270,7 +203,6 @@ return {
 					diagnostics = "nvim_lsp",
 					always_show_bufferline = false,
 					separator_style = "thin",
-					offsets = { { filetype = "neo-tree", text = "Files", text_align = "left" } },
 				},
 			}
 		end,
@@ -283,13 +215,9 @@ return {
 			local wk = require("which-key")
 			wk.setup(opts)
 			wk.add({
-				{ "<leader>D", group = "Debug" },
-				{ "<leader>Dg", group = "Debug Go" },
-				{ "<leader>Dp", group = "Debug Python" },
 				{ "<leader>b", group = "Buffers" },
 				{ "<leader>bd", desc = "Close Current Buffer" },
 				{ "<leader>c", group = "Code" },
-				{ "<leader>d", group = "Database" },
 				{ "<leader>f", group = "Find" },
 				{ "<leader>g", group = "Git" },
 				{ "<leader>h", group = "Git Hunk" },
@@ -316,7 +244,9 @@ return {
 			hint = true,
 			notification = true,
 			timeout = 2500,
-			restriction_mode = "hint",
+			restriction_mode = "block",
+			-- Keep list navigation free in the bundled directory and undo views.
+			disabled_filetypes = { directory = true, ["nvim%-undotree"] = true },
 			disable_mouse = false,
 			disabled_keys = {
 				["<Up>"] = false,
@@ -361,6 +291,10 @@ return {
 			vim.api.nvim_create_autocmd("VimEnter", {
 				once = true,
 				callback = function()
+					-- An explicit -S (including Rex replay) has already restored its session.
+					if vim.v.this_session ~= "" then
+						return
+					end
 					local argc = vim.fn.argc()
 					local restore = argc == 0
 					if argc == 1 then
@@ -375,25 +309,6 @@ return {
 				end,
 			})
 		end,
-	},
-	{
-		"aznhe21/actions-preview.nvim",
-		keys = {
-			{
-				"<leader>ca",
-				function()
-					require("actions-preview").code_actions()
-				end,
-				mode = { "n", "x" },
-				desc = "Code Action (Preview)",
-			},
-		},
-		opts = {
-			backend = { "telescope" },
-			-- Diff previews need stable coloring, not a syntax-tree dependency.
-			telescope = { preview = { treesitter = { enable = false } } },
-			diff = { algorithm = "patience", ignore_whitespace = true },
-		},
 	},
 	{
 		"lewis6991/gitsigns.nvim",

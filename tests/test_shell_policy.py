@@ -34,6 +34,34 @@ class ShellPolicy(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result
 
+    def test_explicit_ancestor_navigation(self):
+        parent = self.root/'shop/payments'
+        start = parent/'src/api/src/leaf'
+        (start/'payments').mkdir(parents=True)
+        (start/'bare').mkdir()
+        (self.root/'name [x]').symlink_to(parent, target_is_directory=True)
+        self.zsh(r'''
+cd -- "$HOME/shop/payments/src/api/src/leaf" || exit 1
+start=$PWD
+[[ ! -o AUTO_CD ]] || exit 2
+bare 2>/dev/null && exit 3
+[[ $PWD == "$start" ]] || exit 4
+payments() { print -r -- command }
+[[ $(payments) == command ]] || exit 5
+cd payments && [[ $PWD == "$start/payments" ]] && cd - || exit 6
+up pay 2>/dev/null && exit 7
+[[ $PWD == "$start" ]] && up payments && [[ $PWD == "$HOME/shop/payments" ]] || exit 8
+cd - && [[ $PWD == "$start" ]] || exit 9
+cd "$HOME/name [x]/src/api" && up 'name [x]' && [[ $PWD == "$HOME/name [x]" ]] || exit 10
+source "$DOTDOTDOT_TEST_REPO/.zshrc"
+comp-rebuild
+[[ ! -o AUTO_CD && ${_comps[up]} == _dotdotdot_complete_up ]] || exit 11
+cd "$start" && up payments && [[ $PWD == "$HOME/shop/payments" ]] || exit 12
+cd / || exit 13
+up 2>/dev/null && exit 14
+[[ $PWD == / ]]
+''', interactive=True)
+
     def test_new_shell_discovers_new_completion_file(self):
         completions = self.root/'completions'
         completions.mkdir()

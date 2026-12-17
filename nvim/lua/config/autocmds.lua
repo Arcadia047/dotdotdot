@@ -35,7 +35,8 @@ vim.api.nvim_create_autocmd("TextYankPost", {
 	group = group,
 	desc = "Highlight yanked text",
 	callback = function()
-		vim.highlight.on_yank({ timeout = 150 })
+		local highlight = vim.hl.hl_op or vim.hl.on_yank
+		highlight({ timeout = 150 })
 	end,
 })
 
@@ -65,10 +66,53 @@ vim.api.nvim_create_autocmd("VimResized", {
 
 vim.api.nvim_create_autocmd("FileType", {
 	group = group,
-	pattern = { "help", "qf", "checkhealth", "lspinfo", "man" },
+	pattern = { "help", "qf", "checkhealth", "lspinfo", "man", "nvim-undotree" },
 	desc = "Close utility windows with q",
 	callback = function(args)
 		vim.keymap.set("n", "q", "<cmd>close<cr>", { buffer = args.buf, silent = true, desc = "Close Window" })
+	end,
+})
+
+vim.api.nvim_create_autocmd("FileType", {
+	group = group,
+	pattern = "directory",
+	callback = function(args)
+		local dir = vim.api.nvim_buf_get_name(args.buf)
+		if vim.fn.isdirectory(dir) ~= 1 then
+			return
+		end
+		local function map(key, action, desc)
+			vim.keymap.set("n", key, action, { buffer = args.buf, desc = desc })
+		end
+		map("<leader>e", function()
+			local previous = vim.fn.bufnr("#")
+			if previous > 0 then
+				vim.api.nvim_set_current_buf(previous)
+			else
+				vim.cmd.enew()
+			end
+		end, "Return to File")
+		map("U", function()
+			vim.system({ "open", vim.fn.expand("~/.Trash") })
+		end, "Open Trash in Finder")
+		map("d", function()
+			-- Only act on a single local entry. Never pass a shell command or
+			-- a trailing slash that might dereference a directory symlink.
+			local name = vim.api.nvim_get_current_line():gsub("/$", "")
+			if name == "" or name == "." or name == ".." or name:find("[/%c]") then
+				return
+			end
+			local path = vim.fs.joinpath(dir, name)
+			if vim.fn.confirm("Move " .. path .. " to Trash?", "&Move\n&Cancel", 2) ~= 1 then
+				return
+			end
+			local result = vim.system({ "/usr/bin/trash", path }, { text = true }):wait()
+			if result.code ~= 0 then
+				vim.notify(result.stderr, vim.log.levels.ERROR)
+				return
+			end
+			vim.api.nvim_feedkeys(vim.keycode("<Plug>(nvim-dir-reload)"), "m", false)
+		end, "Move to Trash")
 	end,
 })
 
@@ -87,6 +131,18 @@ vim.api.nvim_create_autocmd("FileType", {
 	desc = "Use Go indentation defaults",
 	callback = function()
 		vim.opt_local.expandtab = false
+		vim.opt_local.tabstop = 4
+		vim.opt_local.shiftwidth = 4
+		vim.opt_local.softtabstop = 4
+	end,
+})
+
+vim.api.nvim_create_autocmd("FileType", {
+	group = group,
+	pattern = "kotlin",
+	desc = "Match ktlint's four-space default before project EditorConfig applies",
+	callback = function()
+		vim.opt_local.expandtab = true
 		vim.opt_local.tabstop = 4
 		vim.opt_local.shiftwidth = 4
 		vim.opt_local.softtabstop = 4

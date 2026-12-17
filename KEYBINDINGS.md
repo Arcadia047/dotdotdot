@@ -1,10 +1,12 @@
 # Keybindings
 
-The everyday model is **files inside tasks**: Neovim buffers hold files, and
-native **Rex** tabs hold tasks. **Ctrl-h/l moves horizontally through files;
-Ctrl-k/j moves backward/forward through tasks.** Neither requires a split.
-AeroSpace owns desktop focus with Alt-h/j/k/l. Rex owns persistent sessions,
-tabs, panes, and terminal emulation.
+Use `Ctrl-h/l` for open files in Neovim, `Shift-Left/Right` for Rex tabs
+and `Ctrl-a s` to change Rex sessions. AeroSpace owns desktop focus with
+`Alt-h/j/k/l`. For [parallel tickets](docs/adr/0001-isolate-parallel-ticket-work.md),
+each worktree can have its own session with several tabs.
+
+Rex passes `Ctrl-j/k` to the foreground program. Use `rex config reload` or
+`Ctrl-a R` after syncing the [bindings](rex/init.lua).
 
 A space between keys means a sequence: `Ctrl-a l` means press Ctrl-a, release,
 then press l. Neovim's leader is Space. Leader bindings start in normal mode
@@ -16,20 +18,18 @@ unless a Visual mapping is listed.
 | --- | --- | --- | --- |
 | Desktop focus | `Alt-h/j/k/l` | — | — |
 | Previous/next file | — | Keys pass to the application | `Ctrl-h/l` (also `[b` / `]b`) in Bufferline order |
-| Previous/next task | — | `Ctrl-k/j` (also `Shift-Left/Right`, `Shift-Cmd-[` / `]`) | Same keys switch **Rex tabs**, in every editor mode |
+| Previous/next terminal tab | — | `Shift-Left/Right` (also `Shift-Cmd-[` / `]`) | Same keys switch **Rex tabs**, in every editor mode |
 | Select numbered item | `Alt-1…9/0` workspace | `Ctrl-a 1…9` or `Cmd-1…9` tab | `Space 1…9` buffer ordinal |
 | Back to previous item | `Alt-Tab` workspace | `Ctrl-a Tab` previous pane/tab | `Space Tab` alternate buffer |
 | Pick item | macOS app switcher | `Ctrl-a w` Go to Anything, `Ctrl-a s` sessions | `Space fb` buffers; `Space Space` files |
 
-File and task cycling wraps. In insert mode, Ctrl-h/l switches files and returns
-to normal mode; unsaved edits remain in their buffers. Ctrl-j/k is handled by
-Rex before reaching Neovim, so task switching preserves the editor's mode and
-open picker or sidebar. It also works from shells and embedded terminals.
+File and tab cycling wraps. In insert mode, Ctrl-h/l switches files and returns
+to normal mode. Unsaved edits remain in their buffers. Switching Rex tabs with
+Shift-Left/Right preserves the editor's mode and any open picker or sidebar.
 With only one buffer or Rex tab, cycling that list naturally stays put.
 
-Buffer selection, cycling, alternate-buffer, and buffer-picker shortcuts invoked
-from Neo-tree or a task panel first focus the previous/available editing window.
-They do not replace the sidebar. Bufferline displays stable ordinals from its
+Buffer shortcuts in a task panel first focus an editing window. In a directory
+listing they switch files in place. Bufferline displays stable ordinals from its
 complete ordered buffer list, including entries hidden by a narrow terminal.
 
 ## Optional splits, movement, and resize
@@ -69,15 +69,15 @@ jump across tabs, panes, and sessions beyond 9.
 | --- | --- | --- |
 | Rex native `Cmd` shortcuts | Enabled alongside `Ctrl-a` sequences (hybrid model) | No host-vs-tmux conflict anymore |
 | `Ctrl-h/l` | Unbound in Rex; passes directly to Neovim or zsh | Buffer cycling in Neovim; backspace/clear in zsh |
-| zsh inside Rex | `Ctrl-j/k` switches tabs; `Ctrl-h/l` retains shell backspace/clear | `Ctrl-a Ctrl-k` sends literal kill-line; `Ctrl-a Ctrl-l` sends literal clear |
+| zsh inside Rex | `Ctrl-j/k` reaches zsh. `Ctrl-k` kills to the end of the line | `Ctrl-a Ctrl-k` and `Ctrl-a Ctrl-l` still send the literal keys |
 | `Ctrl-a` shell start-of-line | Rex prefix sequence | `Ctrl-a Ctrl-a` sends literal `Ctrl-a` |
-| Neovim completion `Ctrl-k` | Rex task switching | Signature help opens automatically; normal-mode `gK` requests it |
-| Overseer `Ctrl-j/k` output scroll | Rex task switching | `Ctrl-u/d` scroll output; `Ctrl-n/p` select tasks |
-| Telescope floating prompt | `Ctrl-j/k` switches Rex tabs; `Ctrl-h` remains backspace | `Ctrl-n/p` selects; `Ctrl-u/d` scrolls preview; `Esc` closes before file cycling |
-| Other floating editor inputs | Keep insert-mode text input | Dismiss with Esc for file cycling; `Ctrl-j/k` still switches tabs |
+| Neovim completion `Ctrl-k` | Toggle Blink signature help | Normal-mode `gK` requests it |
+| Overseer `Ctrl-j/k` | Scroll output down/up | `Ctrl-u/d` scroll output up/down. `Ctrl-n/p` select tasks |
+| fzf-lua search | `Ctrl-h` deletes a character and `Ctrl-l` redraws the search | `Ctrl-n/p` selects and `Ctrl-u/d` scrolls the built-in preview. Press `Esc` before cycling files |
+| Other floating editor inputs | Keep insert-mode text input | Dismiss with Esc for file cycling. `Shift-Left/Right` still switches tabs |
 | Rex copy mode | `Ctrl-a [` or `Shift-Cmd-C` enters copy mode | `Esc`/`q` exits copy mode; `v` selects; `y` copies and exits |
-| Shell fzf | Rex owns `Ctrl-j/k` | `Ctrl-n/p` selects; `Ctrl-T` opens file picker; `Esc`/`Ctrl-c` dismisses |
-| SSH | `Ctrl-j/k` switches local Rex tabs; `Ctrl-h/l` reaches the remote editor | `rex terminfo setup` downgrades `TERM` automatically for hosts without `xterm-rex` |
+| Shell fzf | Keys go to the picker | `Ctrl-n/p` selects; `Ctrl-T` opens file picker; `Esc`/`Ctrl-c` dismisses |
+| SSH | `Ctrl-j/k` and `Ctrl-h/l` reach the remote program | `rex terminfo setup` downgrades `TERM` automatically for hosts without `xterm-rex` |
 
 Rex retains native `Cmd-C/V` clipboard, `Cmd-F` scrollback search, `Cmd-+/-/0`
 font size, `Cmd-H/M` hide/minimize, and Option-Left/Right shell word motion.
@@ -104,6 +104,24 @@ LSP completion uses project words as a fallback when the LSP has no results,
 rather than duplicating each semantic suggestion as a buffer word.
 Accepting a name does not add parentheses automatically; type `(` when you
 intend to call it. Explicit snippets retain their own punctuation and structure.
+
+### Running and testing
+
+| Goal | Current control |
+| --- | --- |
+| Test the current method or file, or the package/module from source | `Space t` |
+| Repeat the last test selected in this checkout, even after another run | `Space T` |
+| Run the current context or choose a project task | `Space rr` or `Space rt` |
+| Restart the most recently finished task in this checkout | `Space rl` |
+| Inspect output or manually restart a task | `Space ro`, select the task, then press Enter and choose `restart` |
+
+`Space t` and `Space T` save pending project edits and share Overseer output
+with ordinary runs. See [test selection by language](LANGUAGE_TOOLS.md#focused-tests).
+The last test is remembered per worktree for this Neovim process.
+
+`Space rr` runs a Python file or invokes `go run .` from the selected Go root.
+For Java test classes ending in `Test` or `Tests` it can run the class.
+SQL shows an offline notice and leaves the draft unsaved.
 
 The project boundary is the closest Git or supported build/package marker;
 loose files share their containing directory. Nested packages/modules form
@@ -154,22 +172,28 @@ Neovim.
 
 Native explicit registers also work: `"+dd` (line to clipboard), `"+d{motion}`, or `"ad{motion}`
 (to named register `a`); counts work before or after the register prefix.
-`u`, `Ctrl-r`, counts, and `.` retain their normal editing behavior. Neo-tree's
-buffer-local `d` / `D` still handles file Trash/deletion.
+`u`, `Ctrl-r`, counts, and `.` retain their normal editing behavior.
 
 ## Recovery, undo, and Trash
 
+- Reopen `v` in the same directory, press `Space sl` to restore, or `Space ss`
+  to choose a layout. `Space sd` stops saving for this editor instance.
+  [Rex session replay](docs/adr/0003-navigation-and-editor-scope.md#recovery-checks)
+  also restores saved files, positions and splits after a server restart.
 - `u` / `Ctrl-r` undoes/redoes retained edits. Persistent undo keeps saved
   history across restarts; it is bounded by `undolevels`, not an unlimited archive.
-- `Space uu` opens the undo-tree panel, including alternate edit branches.
-  Press `?` there for its controls; `Space uu` closes it again.
+- `Space uu` or `:UndotreeToggle` opens the built-in undo tree. Moving with
+  `j/k` immediately selects a state. Press `q` or `Space uu` to close it.
+  To preview diffs first, run `:FzfLua undotree` and cancel with Esc.
 - Unsaved source buffers use native swap recovery in Neovim's private state
   directory. After a crash, use the native recovery prompt or `nvim -r path`.
   Inspect recovered text before saving. Swap updates are periodic, so the last
   few keystrokes may not have reached disk.
-- In Neo-tree, `d` moves to macOS Trash after confirmation. `D` permanently
-  deletes after confirmation. `U` opens Trash in Finder for restoration;
-  Neo-tree's `u` restore action is unavailable on macOS.
+- In a Neovim 0.13 directory, `-` goes up, Enter opens the selected item,
+  `a` / `o` split vertically / horizontally and `R` refreshes the list.
+  `d` asks before moving the selected entry to macOS Trash and defaults to
+  Cancel. `U` opens Trash in Finder. Older versions fall back to `:Explore`
+  with different controls.
 - In zsh, use `trash path...` for reversible removal. `rm` retains its normal
   permanent-deletion behavior.
 
@@ -186,8 +210,13 @@ buffer-local `d` / `D` still handles file Trash/deletion.
 | `Alt-C` | Pick a directory and retain a pending command |
 | Up/Down | Recall this shell's history; typed text narrows the search by prefix |
 
-`cd` uses native paths and options; Tab completes prefixes. `z` jumps to a learned
-directory and `zi` opens its picker. Missing Node requirements return the prompt
+`cd` uses native paths and options. `up payments` goes to the matching parent.
+Tab completes ancestor names and `up` lists all parents. Select a full path
+for duplicates or press Esc to cancel. `z` jumps across projects and `zi`
+opens its picker. Use `cd -` to go back or `..`, `...`, `....` to go up one,
+two or three levels. Bare names run commands. [Examples](docs/zsh-inventory.md)
+
+Missing Node requirements return the prompt
 with a visible warning; use `fnm install && fnm use` for explicit setup.
 
 Already-open shells need `source ~/.zshrc` after a shell configuration change.
@@ -197,19 +226,40 @@ New Rex tabs load it automatically.
 
 | Key | Action |
 | --- | --- |
-| `Space e` / `-` | Toggle file tree / reveal current file in tree |
-| `Space Space` / `Space /` / `Space fb` | Find files / live grep / buffers |
+| `Space e` / `-` | Show the current file in its directory. Press `Space e` again to return or `-` to go up |
+| `Space Space` / `Space fb` | Find files (including hidden files) / open buffers |
+| `Space fg` / `Space fr` | Find Git-tracked files / recent files |
+| `Space fc` / `Space fh` / `Space fk` | Search commands / help tags / key mappings |
+| `Space /` | Search literal text across the worktree with fzf-lua and ripgrep |
+| `Ctrl-g` in that search | Switch between the text query and a fuzzy path filter. Press Enter to open the selected line |
+| `Ctrl-x` / `Ctrl-v` / `Ctrl-t` in file or buffer results | Open in a horizontal split / vertical split / tab |
+| `Ctrl-q` in file results | Send all matching files to quickfix |
+| `gr` / `gI` / `gy` | References excluding the declaration / implementations / type definitions |
+| `Space cs` / `Space cS` | Search document symbols / query workspace symbols as you type |
 | `Space bp` / `Space bc` | Pin buffer / close other buffers |
 | `Space cd` / `Space xx` | Diagnostic float / diagnostic list |
-| `Space ca` / `Space cf` | Preview code action / format |
+| `[d` / `]d` and `[q` / `]q` | Previous / next diagnostic or quickfix result. Counts work, e.g. `2]d` |
+| `gcc` / visual `gc` | Comment or uncomment the line / selection with native syntax-aware comments |
+| `Space ca` / `Space cf` | Preview a code action at the cursor or for a visual selection / [format explicitly](LANGUAGE_TOOLS.md#saving-and-formatting) |
+| `Space co` / `Space cA` | Organize imports / request the language server's fix-all action |
 | `Space gg` | LazyGit in a temporary editor tab; use its own quit key to return |
 | `Space rr` / `Space ro` | Run current context / task output |
-| `Space sl` / `Space ss` | Restore / select editor session |
-| `Space D` | Debugger commands |
+| `Space sl` / `Space ss` / `Space sd` | Restore / select an editor session / stop saving this session |
+| `Space cjo` / `Space cjv` / `Space cjm` | Java only. Organize imports / extract variable / extract method from a selection |
+| `Space uu` | Toggle the undo tree |
+| `Space vt` / `Space vr` | Toggle Hardtime training / view the habit report |
+
+Hardtime blocks the fourth consecutive `h`, `j`, `k` or `l` in normal or visual
+mode when the gaps stay within one second. Use the relative line numbers with `8j` or `8k`, or scroll
+half a screen with `Ctrl-d` or `Ctrl-u`. Arrow keys, the mouse, directory
+listings and the undo tree remain available without restrictions.
 
 Which-key displays the leader groups, including `Space w` for editor windows.
-`Space b` shows **Close Current Buffer** on `d`. Neo-tree leaves Space available
-to the leader menu; Enter still opens files and toggles folders.
+`Space b` shows **Close Current Buffer** on `d`.
+
+For regular expressions or file globs, run `:FzfLua live_grep` in the directory
+to search and type `Cache -- *.java`. Add `path_shorten=1` to the command for
+abbreviated directories. [Examples](docs/neovim-inventory.md#从一个名字找到代码)
 
 ## Verification
 
@@ -221,4 +271,4 @@ palette parity, local registers, and project save boundaries.
 plugins and disposable history: hint acceptance, native editing, command-aware
 completion, quoted paths, reloads, and `precmd` theme transitions.
 `python3 tests/shell_workflow.py` checks cross-pane global search with local
-Up/Down recall, including multiline commands. It does not touch live shells.
+Up/Down recall, multiline commands and the `up` picker after a cache rebuild. It does not touch live shells.

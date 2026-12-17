@@ -26,11 +26,35 @@ function M.format_report(session_path, token, pid, timestamp)
 	return string.format("\27]7577;%s:mac=%s\27\\", body, mac)
 end
 
+-- Persistence names include %. Neovim expands it in :source, but Rex checks
+-- the literal argv path on disk. Use a stable link inside the same trusted
+-- directory so both programs see an existing file and no session is copied.
+local function replay_path(path)
+	local root = vim.fn.stdpath("state") .. "/sessions"
+	if not path or vim.fs.dirname(path) ~= root or vim.uv.fs_realpath(path) ~= path then
+		return
+	end
+	if vim.fn.fnameescape(path) == path then
+		return path
+	end
+	local dir = root .. "/.rex"
+	if not vim.uv.fs_stat(dir) then
+		vim.uv.fs_mkdir(dir, 448)
+	end
+	if vim.uv.fs_realpath(dir) ~= dir then
+		return
+	end
+	local link = dir .. "/" .. vim.fn.sha256(path) .. ".vim"
+	if vim.uv.fs_readlink(link) == path or vim.uv.fs_symlink(path, link) then
+		return link
+	end
+end
+
 function M.report(session_path)
 	if not resume_token then
 		return false
 	end
-	local payload = M.format_report(session_path or vim.v.this_session, resume_token)
+	local payload = M.format_report(replay_path(session_path or vim.v.this_session), resume_token)
 	if not payload then
 		return false
 	end
@@ -74,12 +98,14 @@ function M.attach_persistence(persistence)
 	local group = vim.api.nvim_create_augroup("UserRexPersistence", { clear = true })
 	vim.api.nvim_create_autocmd("FocusLost", {
 		group = group,
+		nested = true, -- :mksession must deliver SessionWritePost inside this callback.
 		callback = function()
 			maybe_save(true)
 		end,
 	})
 	vim.api.nvim_create_autocmd("BufWritePost", {
 		group = group,
+		nested = true,
 		callback = function()
 			maybe_save(false)
 		end,

@@ -12,16 +12,15 @@ end
 map("n", "<Esc>", "<cmd>nohlsearch<cr>", { desc = "Clear Search Highlight" })
 require("config.navigation").setup()
 
+local directory = vim.fn.has("nvim-0.13") == 1 and "<Plug>(nvim-dir-up)" or "<cmd>Explore<cr>"
+map("n", "-", directory, { desc = "Parent Directory" })
+map("n", "<leader>e", directory, { desc = "Show File in Directory" })
+
+vim.api.nvim_create_user_command("UndotreeToggle", "Undotree", { desc = "Toggle Undo History" })
+map("n", "<leader>uu", "<cmd>Undotree<cr>", { desc = "Undo History" })
+
 map("n", "<leader>cd", vim.diagnostic.open_float, { desc = "Line Diagnostics" })
-map("n", "]d", function()
-	vim.diagnostic.jump({ count = 1, float = true })
-end, { desc = "Next Diagnostic" })
-map("n", "[d", function()
-	vim.diagnostic.jump({ count = -1, float = true })
-end, { desc = "Previous Diagnostic" })
 map("n", "<leader>cq", vim.diagnostic.setqflist, { desc = "Diagnostics to Quickfix" })
-map("n", "]q", "<cmd>cnext<cr>", { desc = "Next Quickfix" })
-map("n", "[q", "<cmd>cprevious<cr>", { desc = "Previous Quickfix" })
 
 local function open_lazygit()
 	if vim.fn.executable("lazygit") ~= 1 then

@@ -288,10 +288,82 @@ local function task_for_buffer(bufnr)
 	return nil
 end
 
+-- Restrict repeat to the current checkout, including when the editor has
+-- buffers from another ticket. Never stop a running task.
+function M.restart()
+	local overseer = require("overseer")
+	local root = vim.fs.root(0, ".git") or require("config.project").root(0)
+	local tasks = overseer.list_tasks({
+		status = { overseer.STATUS.SUCCESS, overseer.STATUS.FAILURE, overseer.STATUS.CANCELED },
+		sort = require("overseer.task_list").sort_finished_recently,
+		filter = function(task)
+			return root ~= nil and (vim.fs.root(task.cwd, ".git") or task.cwd) == root
+		end,
+	})
+	if not tasks[1] then
+		vim.notify("No finished task for this checkout", vim.log.levels.INFO)
+		return
+	end
+	tasks[1]:restart()
+	overseer.open({ direction = "bottom", enter = false })
+end
+
+local function launch(spec)
+	local overseer = require("overseer")
+	local task = overseer.new_task({
+		name = spec.name,
+		-- A string command goes through the shell. Preserve literal test selectors
+		-- such as *.Class.method and ^(TestOne|TestTwo)$ as individual arguments.
+		cmd = { spec.cmd },
+		args = spec.args,
+		cwd = spec.cwd,
+		components = {
+			{ "on_output_quickfix", open_on_match = true, set_diagnostics = true },
+			"default",
+		},
+	})
+	if not task then
+		vim.notify("Could not create run task", vim.log.levels.ERROR)
+		return
+	end
+	if task:start() then
+		overseer.open({ direction = "bottom", enter = false })
+		return true
+	end
+end
+
+-- A run, a build, or a task in a different ticket must not change Space T.
+local last_tests = {}
+
+function M.test(repeat_last)
+	local buf = vim.api.nvim_get_current_buf()
+	local project = require("config.project")
+	if vim.bo[buf].buftype ~= "" or vim.api.nvim_buf_get_name(buf) == "" then
+		vim.notify("Open a project file before testing", vim.log.levels.WARN)
+		return
+	end
+	local root = vim.fs.root(buf, ".git") or project.root(buf)
+	local spec, reason
+	if repeat_last then
+		spec = last_tests[root]
+		reason = "No previous test for this checkout"
+	else
+		spec, reason = require("config.testing").plan(buf)
+	end
+	if not spec then
+		vim.notify(reason, vim.log.levels.INFO)
+		return
+	end
+	project.save(buf)
+	if launch(spec) then
+		last_tests[root] = spec
+	end
+end
+
 function M.run()
 	local bufnr = vim.api.nvim_get_current_buf()
 	if vim.bo[bufnr].filetype == "sql" then
-		require("config.database").execute("statement")
+		vim.notify("SQL editing is offline. Run queries in a connected SQL client.", vim.log.levels.INFO)
 		return
 	end
 
@@ -311,23 +383,7 @@ function M.run()
 		return
 	end
 
-	local overseer = require("overseer")
-	local task = overseer.new_task({
-		name = spec.name,
-		cmd = spec.cmd,
-		args = spec.args,
-		cwd = spec.cwd,
-		components = {
-			{ "on_output_quickfix", open_on_match = true, set_diagnostics = true },
-			"default",
-		},
-	})
-	if not task then
-		vim.notify("Could not create run task", vim.log.levels.ERROR)
-		return
-	end
-	task:start()
-	overseer.open({ direction = "bottom", enter = false })
+	launch(spec)
 end
 
 return M

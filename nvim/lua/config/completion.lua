@@ -19,7 +19,7 @@ function M.sources(ctx)
 		node = node:parent()
 	end
 	if before:match("%.%s*$") or before:match("%->%s*$") or before:match("::%s*$") then
-		return vim.bo.filetype == "sql" and { "dadbod", "lsp" } or { "lsp" }
+		return { "lsp" }
 	end
 	if vim.bo.filetype == "html" and before:match("<[/]?%s*$") then
 		return { "lsp" }
@@ -38,8 +38,7 @@ end
 
 function M.show(cmp)
 	-- Explicit providers also replace an already-open automatic menu.
-	local providers = vim.bo.filetype == "sql" and { "dadbod", "lsp", "path" } or { "lsp", "path" }
-	return cmp.show({ providers = providers })
+	return cmp.show({ providers = { "lsp", "path" } })
 end
 
 return M
