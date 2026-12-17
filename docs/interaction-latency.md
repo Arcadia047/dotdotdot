@@ -1,6 +1,6 @@
 # Investigating slow prompts and code lookup
 
-Local observations from 2026-12-16 at `375b0df` with local changes. The long delays were reported on a different Mac in a large work repository. On this Mac the original Telescope preview could take seconds, while the result list and shell prompt appeared much sooner. The checks below make no persistent configuration changes.
+Initial local observations from 2026-12-16 at `375b0df` with local changes. The worktree search comparison was updated on 2026-12-17. The long delays were reported on a different Mac in a large work repository. The checks below make no persistent configuration changes.
 
 ## Enter in zsh
 
@@ -54,7 +54,22 @@ The installed zoxide hook runs on directory changes. Compare pressing Enter with
 
 ## First useful search result
 
-[`Space /`](../nvim/lua/plugins/editor.lua) now uses fzf-lua's native live grep from the worktree root. With the picker open in a 160 × 45 pseudo-terminal, two runs on 30,000 synthetic files took 166 and 193 ms from sending the full query to seeing a neighboring line in the preview for 240,001 hits. For 24 hits they took 256 and 319 ms. Switching to the path filter 80 ms into the large search returned all nine matching lines in one target file. These timings exclude editor startup and Rex rendering.
+[`Space /`](../nvim/lua/config/search.lua) streams one row per file from `rg --count-matches`. Each count includes repeated occurrences on a single line. Only the selected file gets a context preview. Type one or two characters and the search waits 90 ms to avoid scanning common prefixes during fast typing. Longer queries start immediately. `Ctrl-G` filters the incoming paths without restarting ripgrep.
+
+### File counts compared with the previous line list
+
+Local medians of six queries per case, rounded to milliseconds. The previous mapping is from `39cbfaf`. The picker was already open in a 160 × 45 pseudo-terminal. Time starts when sending the full literal `repeatedProbe` and ends at the first visible filename or the final expected row count. Polling the Neovim terminal buffer adds timing noise. These measurements exclude editor startup and Rex rendering.
+
+| Synthetic checkout | Result rows before → after | First file before → after | Full list before → after |
+| --- | ---: | ---: | ---: |
+| 8 GiB of logical input plus a large README | 101,025 → 1,025 | 148 → 170 ms | 586 → 463 ms |
+| 12,000 small files plus the same README | 148,001 → 12,001 | 159 → 188 ms | 338 → 447 ms |
+
+The first checkout uses 1,024 hard links to the same warm 8 MiB text file, with one hit per path. It cannot predict disk latency on the work Mac. Each small file in the second checkout has four matching lines. Both include a README with 100,001 matching lines and 100,002 occurrences.
+
+Grouping keeps the README to one row. The first visible file took slightly longer in both samples. Exact counting can cost more on many small files even when fewer results reach fzf. A separate ripgrep-only comparison on the small files took 119 ms for matching lines, 209 ms for line-buffered counts and 207 ms for block-buffered counts. Keep line buffering so sparse results can arrive promptly.
+
+### Check the affected checkout locally
 
 To compare on the affected Mac, open Neovim from the worktree root. Check `:echo exepath('rg')` and run `command -v rg` in a shell at the same root. Use a distinctive identifier made of letters and digits that is known to occur in the checkout. Compare a fresh search with a repeat. The probe uses the same fixed-string matching, streams the results and prints only counts and timings in milliseconds.
 
@@ -64,9 +79,9 @@ import subprocess as sp, time
 q = input("Identifier to look up locally: ")
 if not q.isalnum():
     raise SystemExit("Use a nonempty alphanumeric identifier for this comparison.")
-cmd = ["rg", "--color=never", "--no-heading", "--with-filename",
-       "--line-number", "--column", "--smart-case", "--fixed-strings",
-       "--max-columns=4096", "--max-columns-preview", "-e", q]
+cmd = ["rg", "--no-config", "--color=never", "--no-heading", "--with-filename",
+       "--count-matches", "--line-buffered", "--smart-case", "--fixed-strings",
+       "-e", q, "."]
 for _ in range(3):
     start = time.perf_counter()
     p = sp.Popen(cmd, stdin=sp.DEVNULL, stdout=sp.PIPE, stderr=sp.DEVNULL)
@@ -75,7 +90,7 @@ for _ in range(3):
     count = int(bool(first)) + sum(1 for _ in p.stdout)
     status = p.wait()
     print("first_ms", delay, "total_ms", round(1000 * (time.perf_counter() - start)),
-          "matching_lines", count, "status", status)
+          "matching_files", count, "status", status)
 '
 ```
 
@@ -84,6 +99,10 @@ Status 0 means matches, 1 means none, and 2 indicates an error. Keep the identif
 - If the first line already takes seconds here, investigate what is being scanned and filesystem latency before changing pickers.
 - If the first line is quick but the picker stays blank, compare the same query pasted at once and typed incrementally. Use `:FzfLua live_grep` from the same root to compare with the ordinary picker for an alphanumeric query.
 - If results appear promptly but the count keeps changing, measure responsiveness while refining the query separately from the time to finish.
+
+### Previous fzf-lua line list
+
+With the previous native live grep picker open in a 160 × 45 pseudo-terminal, two runs on 30,000 synthetic files took 166 and 193 ms from sending the full query to seeing a neighboring line in the preview for 240,001 hits. For 24 hits they took 256 and 319 ms. Switching to the path filter 80 ms into the large search returned all nine matching lines in one target file. These timings exclude editor startup and Rex rendering.
 
 ### Baseline with the original Telescope mapping
 

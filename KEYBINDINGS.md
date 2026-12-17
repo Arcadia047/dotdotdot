@@ -226,12 +226,14 @@ New Rex tabs load it automatically.
 
 | Key | Action |
 | --- | --- |
-| `Space e` / `-` | Show the current file in its directory. Press `Space e` again to return or `-` to go up |
+| `Space e` / `-` | Show the current file in its directory. Enter opens a folder in place. Select `../` or press `-` to go up and `Space e` to return to the file |
 | `Space Space` / `Space fb` | Find files (including hidden files) / open buffers |
 | `Space fg` / `Space fr` | Find Git-tracked files / recent files |
 | `Space fc` / `Space fh` / `Space fk` | Search commands / help tags / key mappings |
-| `Space /` | Search literal text across the worktree with fzf-lua and ripgrep |
-| `Ctrl-g` in that search | Switch between the text query and a fuzzy path filter. Press Enter to open the selected line |
+| `Space /` | Search literal text across the worktree. Each file shows once with the number of occurrences, including repeats on one line |
+| `Ctrl-g` in that search | Switch between editing the text and filtering paths. Try `billing` or `.java$` |
+| `Enter` / `Ctrl-o` in the file list | Open the first occurrence and navigate with `n` and `N` / choose a matching line within that file |
+| `Ctrl-u` / `Ctrl-d` in the file list | Scroll the match preview up / down |
 | `Ctrl-x` / `Ctrl-v` / `Ctrl-t` in file or buffer results | Open in a horizontal split / vertical split / tab |
 | `Ctrl-q` in file results | Send all matching files to quickfix |
 | `gr` / `gI` / `gy` | References excluding the declaration / implementations / type definitions |

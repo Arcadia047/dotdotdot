@@ -8,7 +8,8 @@
     "client.setting.themes.dark.palette": "dotdotdot-rose-pine-main",
     "client.setting.themes.light.palette": "dotdotdot-rose-pine-dawn",
     "client.setting.terminal.typography.font": "Maple Mono NL NFM",
-    "client.setting.terminal.typography.size": 20,
+    "client.setting.terminal.typography.size": 17,
+    "client.setting.terminal.colors.palette": false,
     "client.setting.terminal.advanced_fonts.ligatures": false
   }
 }

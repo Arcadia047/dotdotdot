@@ -10,8 +10,11 @@ A hand-owned Apple Silicon macOS development environment: AeroSpace → Rex → 
 
 Install Rex.app and its CLI separately. Make sure `rex version` works.
 Bootstrap configures Rex and the final check expects the app and CLI.
-Open the client during setup to apply the bundled font and themes, or run
-`./scripts/configure-rex-client` later with the client connected.
+`--install` opens Rex.app in the background if needed to apply the font and
+both themes. On an existing Mac, apply just the client settings after a pull
+with `./scripts/configure-rex-client --launch`. If Rex refuses the actions,
+check Remote Control in Rex.app and rerun the command. Verify saved settings
+even when the app is closed with `./scripts/configure-rex-client --check`.
 
 In this checkout on either Mac, preview the changes and then install.
 
@@ -45,7 +48,9 @@ Bootstrap backs up conflicting paths before linking. It links `~/.config/rex/ini
 
 - **Quick lookup or CLI work** — use an ordinary Rex tab. From the checkout
   run `v`, then `Space Space` for a filename or `Space /` for literal text.
-  In the latter, `Ctrl-G` narrows the results by path. [Examples and timing](docs/interaction-latency.md#first-useful-search-result)
+  Each file appears once with its occurrence count. `Ctrl-G` filters paths,
+  `Ctrl-O` lists the selected file's matching lines and Enter opens the first
+  occurrence from the file list. [Examples and timing](docs/interaction-latency.md#first-useful-search-result)
 - **Two independent tickets** — give each a [worktree and named Rex session](docs/adr/0001-isolate-parallel-ticket-work.md).
   Point the agent at the same checkout. Use `Ctrl-a s` to pick a Rex session,
   `Shift-Left/Right` for its tabs and `Ctrl-h/l` for files in Neovim.
@@ -73,7 +78,10 @@ Rex replaces both WezTerm and tmux with a native macOS client (`libghostty` rend
   to restore a saved editor layout. When Rex restarts its server it can also
   [replay the last reported Neovim session](docs/adr/0003-navigation-and-editor-scope.md#recovery-checks).
   Use swap recovery for unsaved text and relaunch services after reboot.
-- **Client themes & settings (`rex/client-settings.json`):** `scripts/configure-rex-client` (run automatically by `bootstrap.sh` when `Rex.app` is connected) imports both generated Rosé Pine Ghostty themes and applies `auto` appearance, `Maple Mono NL NFM` at 20pt, and ligatures off.
+- **Client appearance** — [Rex settings](rex/client-settings.json) follow macOS
+  with Rosé Pine Dawn in light mode and Main in dark mode. The font is
+  `Maple Mono NL NFM` at 17 pt with ligatures off. Run
+  `./scripts/configure-rex-client --launch` to reapply these choices.
 - **Terminfo & agent integration:** `rex terminfo setup` installs `xterm-rex` and an SSH downgrade guard (`TERM=xterm-256color` for hosts without `xterm-rex`). `rex skill setup` maintains `~/.agents/skills/rex` and `~/.claude/skills/rex` so coding agents (including Antigravity, Claude Code, and Codex) can control Rex via `$REX_BLOCK`.
 
 Apply changes to `rex/init.lua` with `rex config reload` (or `Ctrl-a R`).
@@ -168,8 +176,10 @@ inspect the recovered buffer, and save it deliberately. Recovery is periodic,
 so very recent keystrokes may not have been flushed before a crash.
 
 On Neovim 0.13, press `-` or `Space e` to see the current file in its
-[directory](https://neovim.io/doc/user/plugins/#dir-mappings). Press `Space e` again
-to return. In that listing, `d` asks to move the highlighted item to macOS
+[directory](https://neovim.io/doc/user/plugins/#dir-mappings). Enter a folder
+in place, use `../` or `-` to go up, and press `Space e` again to return to
+the file. Directory listings stay out of the file bar. In a listing, `d` asks
+to move the highlighted item to macOS
 Trash. Cancel is the default. `U` opens Trash in Finder for restoration.
 Older Neovim versions use `:Explore` with its own keys. In the shell, use
 `trash path...` for reversible removal.
@@ -238,20 +248,21 @@ For a Java 17 project with jdtls on Java 25, install both JDKs and export the tw
 
 ## Theme state
 
-Rex uses `Maple Mono NL NFM` at 20pt, with mono-width Nerd Font symbols and
+Rex uses `Maple Mono NL NFM` at 17 pt, with mono-width Nerd Font symbols and
 ligatures disabled (`brew install --cask font-maple-mono-nl-nf`, in `Brewfile`).
 
 Appearance follows macOS light/dark mode automatically across Rex,
 Powerlevel10k, shell highlighting/suggestions, fzf, and Neovim (including its
 buffer tabs). The official [Rosé Pine roles](https://rosepinetheme.com/palette/)
-are stored in `theme/palette.tsv`: main is the dark column, Dawn is the light
+are stored in `theme/palette.tsv`. Main is the dark column and Dawn is the light
 column.
 
 - **Rex:** `scripts/generate-rex-themes` generates Ghostty-format themes
   (`rex/themes/dotdotdot-rose-pine-main` and `dotdotdot-rose-pine-dawn`) from
   `theme/palette.tsv`, verified by `tests/test_palette.py`. `rex/client-settings.json`
   and `scripts/configure-rex-client` import and select both themes and keep Rex
-  Color Scheme set to `auto`.
+  Color Scheme set to `auto`. Terminal palette remapping stays off so that
+  Neovim can use its RGB colors directly.
 - **zsh / Powerlevel10k / fzf:** `zsh/theme.zsh` queries macOS appearance and
   refreshes shell colors and Powerlevel10k on `precmd` (between commands).
 - **Neovim:** `nvim/lua/config/theme.lua` queries macOS appearance on startup,

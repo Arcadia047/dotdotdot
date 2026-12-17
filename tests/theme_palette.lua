@@ -16,6 +16,22 @@ local function color(group, attribute, expected)
 	assert(actual == tonumber(expected:sub(2), 16), group .. ": " .. vim.inspect(actual) .. " != " .. expected)
 end
 
+-- Icon groups are created on demand during tabline rendering.
+vim.cmd.edit(vim.fn.tempname() .. ".txt")
+vim.cmd.edit(vim.fn.tempname() .. ".md")
+local function verify_icons(p)
+	local line = vim.api.nvim_eval_statusline(vim.o.tabline, { use_tabline = true, highlights = true, maxwidth = 160 })
+	local seen = {}
+	for _, h in ipairs(line.highlights) do
+		if h.group:match("^BufferLineDevIcon") then
+			local selected = h.group:match("Selected$") ~= nil
+			color(h.group, "bg", selected and p.overlay or p.surface)
+			seen[selected] = true
+		end
+	end
+	assert(seen[true] and seen[false], "Expected active and inactive buffer icons")
+end
+
 local function verify(mode)
 	local p = theme.colors(mode)
 	assert(vim.o.background == mode)
@@ -25,6 +41,7 @@ local function verify(mode)
 	color("BufferLineBufferSelected", "fg", p.text)
 	color("BufferLineBufferSelected", "bg", p.overlay)
 	color("BufferLineBackground", "bg", p.surface)
+	verify_icons(p)
 	color("BlinkCmpMenu", "fg", p.text)
 	color("BlinkCmpMenu", "bg", p.surface)
 	color("MasonHeader", "fg", p.surface)

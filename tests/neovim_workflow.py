@@ -187,9 +187,26 @@ func inspect() {
             print("PASS native undo tree selects both branches and preserves swap recovery", flush=True)
 
             edit('file with spaces.txt')
+            (project / 'backend' / 'inner').mkdir(parents=True)
+            files = rpc('return vim.tbl_map(function(b) return b.bufnr end, vim.fn.getbufinfo({buflisted=1}))')
             keys(' e')
             eventually(lambda: rpc('return vim.bo.filetype=="directory" and vim.fn.getline(".")=="file with spaces.txt"'),
                        "Directory did not reveal the file")
+            for child in ('backend', 'inner'):
+                keys(f'/^{child}<CR><CR>')
+                assert rpc('return vim.api.nvim_buf_get_name(0)').rstrip('/').endswith('/' + child)
+                assert rpc('return vim.fn.getline(1)') == '../'
+                assert rpc('return vim.tbl_map(function(b) return b.bufnr end, vim.fn.getbufinfo({buflisted=1}))') == files
+            keys('R')
+            assert rpc('return vim.fn.getline(1,"$")') == ['../']
+            assert not rpc('return vim.bo.buflisted')
+            keys('gg<CR>')
+            assert rpc('return vim.fn.getline(".")') == 'inner/'
+            keys('-')
+            assert rpc('return vim.fn.getline(".")') == 'backend/'
+            keys(' e')
+            assert rpc('return vim.fn.expand("%:t")') == 'file with spaces.txt'
+            keys(' e')
             # Exercise confirmation and argv without launching Finder or deleting files.
             rpc('''
                 _G.saved_system, _G.saved_confirm = vim.system, vim.fn.confirm
@@ -450,7 +467,7 @@ func inspect() {
             needle = 'cache.ttl = "a[b]"'
             target = project / "services/billing/src/main/resources/project folder/production/configs/settings.txt"
             target.parent.mkdir(parents=True)
-            target.write_text(f"before\n{needle}\nafter\n")
+            target.write_text(f"before\nstart {needle}\nafter\n{needle} {needle}\n")
             (project / "reporting.txt").write_text((needle + " billing\n") * 40 + 'cacheXttl = "ab"\n')
             (project / "ignored.txt").write_text(needle + "\n")
             (web / "start.txt").write_text("start\n")
@@ -461,15 +478,36 @@ func inspect() {
             eventually(lambda: "Filter Paths" in picker_text(), "Worktree grep did not open")
             keys(needle + "x")
             keys('<C-h><C-l>')
-            eventually(lambda: "41/41" in picker_text(), "Expected exactly 41 literal hits across the worktree")
+            eventually(lambda: "2/2" in picker_text() and "×40" in picker_text() and "×3" in picker_text(),
+                       "Expected two file rows and occurrence counts, including two hits on one line")
             keys('<C-g>')
             eventually(lambda: "Search Literal Text" in picker_text(), "Path filter did not open")
             keys('billing')
-            eventually(lambda: re.search(r"\b1/41\b", picker_text()), "Body text affected the path filter")
+            eventually(lambda: re.search(r"\b1/2\b.*settings\.txt: ×3", picker_text(), re.S),
+                       "Expected only the billing path with its filename and count still visible")
+            keys('<C-g>')
+            eventually(lambda: needle in picker_text().splitlines()[0] and "2/2" in picker_text(),
+                       "Text query was not restored after filtering")
+            keys('<C-g>billing')
             keys('<CR>')
-            eventually(lambda: rpc('return {vim.api.nvim_buf_get_name(0),vim.fn.line(".")}') == [str(target.resolve()), 2],
+            eventually(lambda: rpc('return {vim.api.nvim_buf_get_name(0),vim.fn.line("."),vim.fn.col(".")}') == [str(target.resolve()), 2, 7],
                        "Filtered result did not open the matching line in the long path")
-            print("PASS Space-/ literal worktree search, Ctrl-G path filtering, and opening the selected line", flush=True)
+            keys('nn')
+            assert rpc('return {vim.fn.line("."),vim.fn.col(".")}') == [4, len(needle) + 2]
+            open_picker(' /', needle)
+            keys('<C-g>billing')
+            keys('<C-o>')
+            eventually(lambda: '2/2' in picker_text() and 'Matches' not in picker_text(),
+                       'Ctrl-O did not isolate both matching lines of the selected file')
+            keys('<C-n><CR>')
+            eventually(lambda: rpc('return vim.fn.line(".")') == 4, 'Could not jump to the second matching line')
+            open_picker(' /', 'start ' + needle)
+            eventually(lambda: '1/1' in picker_text() and 'settings.txt: ×1' in picker_text(),
+                       'Literal lookup did not narrow to the expected file')
+            keys('<CR>')
+            eventually(lambda: rpc('return {vim.fn.line("."),vim.fn.col(".")}') == [2, 1],
+                       'Enter without a path filter did not open the first occurrence')
+            print("PASS per-file literal counts, path filtering, match navigation and line selection", flush=True)
 
             rpc('vim.cmd("lcd ..");return true')
             (project / "Cache.java").write_text("class Cache {}\n")
@@ -481,7 +519,7 @@ func inspect() {
             keys('<C-g>')
             eventually(lambda: "Search Literal Text" in picker_text(), "Path filter did not reopen")
             keys('.java$')
-            eventually(lambda: re.search(r"\b1/2\b.*Cache\.java:1:", picker_text(), re.S),
+            eventually(lambda: re.search(r"\b1/2\b.*Cache\.java: ×1", picker_text(), re.S),
                        "Path suffix did not select the Java file")
             keys('<Esc>')
             keys(':FzfLua live_grep<CR>')

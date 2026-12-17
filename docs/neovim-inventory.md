@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | `ts-comments.nvim` | 用 [Neovim 的 `gcc` 和 `gc`](https://neovim.io/doc/user/various/#gc) | 仍然按光标处的语言注释。14 组单行样例逐项对比一致，包括 JSX、TSX、HTML 内的脚本和样式、Markdown 代码块。需要对应的解析器和查询文件。 |
 | `undotree` | `Space uu` 或 `:UndotreeToggle` 打开[内置撤销树](https://neovim.io/doc/user/plugins/#package-undotree) | `j/k` 会立即切换修改状态，`q` 关闭。原来的独立差异窗改用 [`:FzfLua undotree`](https://github.com/ibhagwan/fzf-lua/blob/eabc3960f3b6748f4d799ab7d5774538b5150f4c/lua/fzf-lua/providers/undotree.lua#L410-L445) 预览，Esc 取消。 |
-| `neo-tree.nvim` | `Space e` 或 `-` 在当前窗口显示[所在目录](https://neovim.io/doc/user/plugins/#dir-mappings) | 取消常驻树。继续按 `-` 上一级，Enter 打开，`Space e` 返回。改名和移动交给 Finder 或 shell。 |
+| `neo-tree.nvim` | `Space e` 或 `-` 在当前窗口显示[所在目录](https://neovim.io/doc/user/plugins/#dir-mappings) | Enter 进入目录时原地刷新，顶部只列文件。选中 `../` 回车或按 `-` 上一级，再按 `Space e` 返回原文件。 |
 | `mason-lspconfig.nvim` | [从 Mason 注册表读取包名](../nvim/lua/config/tools.lua)，Neovim 启动服务 | 这个插件原本只用来查名。安装仍用同一份 30 项清单，`:ToolingInfo` 仍可查缺项。注册表更新后自动重建对应关系。 |
 | `nvim-metals` | Scala 项目由 `nvim-lspconfig` 复用已有的 Metals | 不再下载专用启动器或提供 Metals 专属命令。普通 Java 项目继续由 jdtls 处理。 |
 | `plenary.nvim` | 随目录树和专用 Scala 插件一起移出 | 保留的功能不再依赖这个公共库。 |
@@ -50,11 +50,12 @@
 
 只知道一段原文就按 `Space /`。从当前文件所属的 Git 工作树根目录开始搜。没有对应的工作树时，使用当前目录所属的工作树或当前目录。默认跳过隐藏文件和被忽略的文件。
 
-1. 输入 `cache.ttl = "a[b]"`，标点、空格和引号都按原文匹配。全小写时忽略大小写，含大写字母时区分大小写。每条匹配行单独列出，长路径自动换行。
-2. 按 `Ctrl-G` 再输入 `billing`，只对路径做模糊匹配。也可以用 `.java$` 筛出以 `.java` 结尾的文件。按 Enter 打开预览中的那一行。
-3. 偶尔需要正则或文件通配符时，在目标目录执行 `:FzfLua live_grep`，输入 `Cache -- *.java` 就只搜 Java 文件。在 `Space /` 里这整串都是搜索文本。要同时把 `services/billing/src/main/java/Cache.java` 显示成 `s/b/s/m/j/Cache.java`，用 `:FzfLua live_grep path_shorten=1`。
+1. 输入 `cache.ttl = "a[b]"`，标点、空格和引号都按原文匹配。全小写时忽略大小写，含大写字母时区分大小写。左边每个文件只占一行，`README.md: ×40` 表示出现了 40 次，同一行出现两次也算两次。
+2. 按 `Ctrl-G` 再输入 `billing`，只筛路径，已开始的搜索会继续返回文件。用 `.java$` 筛出以 `.java` 结尾的文件。再按 `Ctrl-G` 回去编辑原文。
+3. 选中文件就能预览前 200 个命中行和上下文。按 Enter 跳到第一处，用 `n` 和 `N` 逐次前后跳转。也可以按 `Ctrl-O` 列出这个文件的全部命中行，选中一行后回车。
+4. 偶尔需要正则或文件通配符时，在目标目录执行 `:FzfLua live_grep`，输入 `Cache -- *.java` 就只搜 Java 文件。在 `Space /` 里这整串都是搜索文本。要同时把 `services/billing/src/main/java/Cache.java` 显示成 `s/b/s/m/j/Cache.java`，用 `:FzfLua live_grep path_shorten=1`。
 
-这里的 [native](https://github.com/ibhagwan/fzf-lua/blob/eabc3960f3b6748f4d799ab7d5774538b5150f4c/lua/fzf-lua/providers/grep.lua#L183-L208) 是 `fzf-lua` 自带的模式。新 Mac 在仓库根目录执行 `./bootstrap.sh --install`，会安装 `fzf`、`ripgrep` 和锁定的插件。已有的 Mac 同步改动后也要运行安装脚本，确保命令行工具、插件和语法解析器都到位。需要单独恢复时用 `:Lazy restore fzf-lua`。
+[按文件搜索](../nvim/lua/config/search.lua)由 `fzf-lua` 的 `fzf_live` 直接调用 `rg --count-matches`。新 Mac 在仓库根目录执行 `./bootstrap.sh --install`，会安装 `fzf`、`ripgrep` 和锁定的插件。长路径筛选时保留文件名和次数需要 fzf 0.67 或更新版。已有的 Mac 可用 `./bootstrap.sh --check` 检查，版本过旧时运行 `brew upgrade fzf`。需要单独恢复插件时用 `:Lazy restore fzf-lua`。
 
 忘了命令、帮助条目或快捷键时，分别用 `Space fc`、`Space fh`、`Space fk`。完整列表见[快捷键表](../KEYBINDINGS.md#neovim-workflow-shortcuts)。
 

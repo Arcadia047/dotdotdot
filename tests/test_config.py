@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import subprocess
 import tempfile
@@ -233,29 +234,78 @@ fi
         calls = (self.root/'rex.calls').read_text().splitlines()
         self.assertEqual(calls, ['terminfo setup', 'skill setup', 'client ls --json'])
 
+    def write_rex_preferences(self, **overrides):
+        path = self.root / 'Library/Preferences/com.superlogical.rex.plist'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        prefs = {
+            'appearance': 'system',
+            'customThemes': json.dumps([
+                {'id': 'day', 'name': 'dotdotdot-rose-pine-dawn'},
+                {'id': 'night', 'name': 'dotdotdot-rose-pine-main'},
+            ]).encode(),
+            'lightThemeID': 'day', 'darkThemeID': 'night',
+            'terminalFontName': 'Maple Mono NL NFM', 'terminalFontPointSize': 17,
+            'terminalUseThemePalette': False, 'terminalAllowsLigatures': False,
+        }
+        prefs.update(overrides)
+        path.write_bytes(plistlib.dumps({'Workspace.' + k: v for k, v in prefs.items()}))
+
+    def test_rex_saved_appearance_is_checked_without_contacting_a_server(self):
+        check = ['python3', 'scripts/configure-rex-client', '--check']
+        self.run_command(check, success=False)
+        self.write_rex_preferences(lightThemeID='night', terminalFontPointSize=20,
+                                   terminalUseThemePalette=True)
+        drift = self.run_command(check, success=False)
+        for field in ('themes.light.palette', 'terminal.typography.size', 'terminal.colors.palette'):
+            self.assertIn(field, drift)
+        self.write_rex_preferences()
+        self.run_command(check)
+
     def test_configure_rex_client_applies_themes_and_settings_and_supports_dry_run(self):
         fake_bin = self.root/'bin'
         fake_bin.mkdir()
+        launcher = fake_bin/'open'
+        launcher.write_text('#!/bin/sh\necho "$*" > "$HOME/launch.calls"\n')
+        launcher.chmod(0o755)
         rex = fake_bin/'rex'
         rex.write_text('''#!/bin/sh
 if [ "$1" = client ] && [ "$2" = ls ]; then
+  if [ -f "$HOME/closed" ] && [ ! -f "$HOME/launch.calls" ]; then
+    echo '{"clients":[]}'
+    exit 0
+  fi
   printf '{"clients":[{"client_id":"client:mac","connection_state":"connected","info":{"kind":"app","platform":"macos"}}]}\\n'
   exit 0
 fi
 printf "%s\\n" "$*" >> "$HOME/rex-do.calls"
+if [ "$4" = client.setting.terminal.advanced_fonts.ligatures ]; then
+  cp "$HOME/applied.plist" "$HOME/Library/Preferences/com.superlogical.rex.plist"
+fi
 ''')
         rex.chmod(0o755)
         self.env['PATH'] = str(fake_bin) + ':' + self.env['PATH']
         dry_output = self.run_command(['python3', str(REPO/'scripts/configure-rex-client'), '--dry-run'])
         self.assertIn('[dry-run]', dry_output)
         self.assertFalse((self.root/'rex-do.calls').exists())
-        self.run_command(['python3', str(REPO/'scripts/configure-rex-client')])
+        (self.root/'closed').touch()
+        command = ['python3', 'scripts/configure-rex-client', '--launch']
+        self.run_command(command + ['--dry-run'])
+        self.assertFalse((self.root/'launch.calls').exists())
+        self.write_rex_preferences()
+        self.run_command(command)
+        self.assertFalse((self.root/'launch.calls').exists())
+        (self.root/'Library/Preferences/com.superlogical.rex.plist').rename(self.root/'applied.plist')
+        self.run_command(command)
+        self.assertEqual((self.root/'launch.calls').read_text().strip(), '-gj -b com.superlogical.rex')
         calls = (self.root/'rex-do.calls').read_text().splitlines()
         self.assertIn(f'-C client:mac do client.theme.import path={(REPO/"rex/themes/dotdotdot-rose-pine-main").resolve()}', calls)
         self.assertIn(f'-C client:mac do client.theme.import path={(REPO/"rex/themes/dotdotdot-rose-pine-dawn").resolve()}', calls)
         self.assertIn('-C client:mac do client.setting.interface.appearance.scheme value=auto', calls)
         self.assertIn('-C client:mac do client.setting.terminal.typography.font value=Maple Mono NL NFM', calls)
-        self.assertIn('-C client:mac do client.setting.terminal.typography.size value=20', calls)
+        self.assertIn('-C client:mac do client.setting.themes.dark.palette value=dotdotdot-rose-pine-main', calls)
+        self.assertIn('-C client:mac do client.setting.themes.light.palette value=dotdotdot-rose-pine-dawn', calls)
+        self.assertIn('-C client:mac do client.setting.terminal.typography.size value=17', calls)
+        self.assertIn('-C client:mac do client.setting.terminal.colors.palette value=false', calls)
         self.assertIn('-C client:mac do client.setting.terminal.advanced_fonts.ligatures value=false', calls)
 
     def test_bootstrap_check_rex_rejects_missing_terminfo_or_skills(self):
@@ -277,6 +327,7 @@ esac
         self.assertIn('MISSING: Rex agent skills', output)
 
     def test_bootstrap_check_rex_accepts_healthy_json_status(self):
+        self.write_rex_preferences()
         fake_bin = self.root/'bin'
         fake_bin.mkdir()
         rex = fake_bin/'rex'
@@ -292,6 +343,7 @@ esac
         output = self.run_command(['/bin/bash', '-c',
                                   'source ./bootstrap.sh; check_rex; printf "FAILURES=%d\\n" "$check_failures"'])
         self.assertIn('OK: xterm-rex terminfo and SSH guard', output)
+        self.assertIn('OK: Rex client themes, true color and typography', output)
         self.assertIn('OK: Rex agent skills', output)
 
     def test_configure_handy_merges_preserving_local_state_and_checks_drift(self):

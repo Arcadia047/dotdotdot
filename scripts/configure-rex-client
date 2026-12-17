@@ -3,13 +3,53 @@
 import argparse
 import json
 from pathlib import Path
+import plistlib
 import shlex
 import shutil
 import subprocess
 import sys
+import time
 
 REPO = Path(__file__).resolve().parents[1]
 DEFAULT_SETTINGS = REPO / 'rex/client-settings.json'
+PREFERENCES = Path.home() / 'Library/Preferences/com.superlogical.rex.plist'
+
+
+def client_drift(config):
+    """Read the persisted *local* client choices, even when Rex.app is closed."""
+    try:
+        with PREFERENCES.open('rb') as f:
+            prefs = plistlib.load(f)
+        themes = {t['id']: t['name'] for t in json.loads(prefs.get('Workspace.customThemes', '[]'))}
+    except (OSError, ValueError, TypeError, KeyError, plistlib.InvalidFileException):
+        return ['Cannot read saved Rex.app settings and imported themes.']
+    appearance = prefs.get('Workspace.appearance')
+    actual = {
+        'interface.appearance.scheme': 'auto' if appearance == 'system' else appearance,
+        'themes.light.palette': themes.get(prefs.get('Workspace.lightThemeID')),
+        'themes.dark.palette': themes.get(prefs.get('Workspace.darkThemeID')),
+        'terminal.typography.font': prefs.get('Workspace.terminalFontName'),
+        'terminal.typography.size': prefs.get('Workspace.terminalFontPointSize'),
+        'terminal.colors.palette': prefs.get('Workspace.terminalUseThemePalette'),
+        'terminal.advanced_fonts.ligatures': prefs.get('Workspace.terminalAllowsLigatures'),
+    }
+    drift = []
+    for name, value in actual.items():
+        key = 'client.setting.' + name
+        if key in config['settings'] and config['settings'][key] != value:
+            drift.append(f"{name}: expected {config['settings'][key]}, got {value}")
+    return drift
+
+
+def check_local(config, wait=False):
+    # macOS can write the preferences file a little after the action returns.
+    deadline = time.monotonic() + (3 if wait else 0)
+    while drift := client_drift(config):
+        if time.monotonic() >= deadline:
+            print(*drift, sep='\n', file=sys.stderr)
+            return 1
+        time.sleep(0.15)
+    return 0
 
 
 def find_rex():
@@ -32,6 +72,7 @@ def find_macos_app_client(rex_bin):
     if result.returncode != 0:
         return None
     data = json.loads(result.stdout)
+    matches = []
     for client in data.get('clients') or []:
         info = client.get('info') or {}
         if (
@@ -39,8 +80,10 @@ def find_macos_app_client(rex_bin):
             and info.get('kind') == 'app'
             and info.get('platform') == 'macos'
         ):
-            return client.get('client_id')
-    return None
+            matches.append(client['client_id'])
+    if len(matches) > 1:
+        raise SystemExit('Multiple Macs connected. Choose one with --client ID from rex client ls.')
+    return matches[0] if matches else None
 
 
 def format_value(value):
@@ -53,26 +96,48 @@ def run_step(command, dry_run):
     if dry_run:
         print('[dry-run] ' + shlex.join(command), file=sys.stderr)
         return
-    subprocess.run(command, check=True, timeout=15)
+    if subprocess.run(command, timeout=15).returncode:
+        raise SystemExit('Rex could not apply client settings. Check Remote Control in Rex.app, '
+                         'then rerun ./scripts/configure-rex-client.')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--dry-run', action='store_true', help='Print actions without changing Rex')
+    parser.add_argument('--check', action='store_true', help='Verify saved local preferences without launching Rex')
+    parser.add_argument('--launch', action='store_true', help='Open the installed Mac app if no client is attached')
     parser.add_argument('--client', help='Explicit Rex client ID or label')
     parser.add_argument('--settings', type=Path, default=DEFAULT_SETTINGS, help='Path to client-settings.json')
     args = parser.parse_args()
 
-    rex_bin = find_rex()
-    if not rex_bin:
-        print('INFO: Rex CLI not found; skipping Rex client settings.')
+    config = json.loads(args.settings.read_text())
+    if args.check:
+        if check_local(config):
+            return 1
+        print('Saved Rex client settings are up to date.')
         return 0
 
-    config = json.loads(args.settings.read_text())
+    rex_bin = find_rex()
+    if not rex_bin:
+        print('Rex CLI not found. Install it before configuring the Mac client.', file=sys.stderr)
+        return int(not args.dry_run)
+
     client_id = args.client or find_macos_app_client(rex_bin)
-    if not client_id:
-        print('INFO: No running macOS Rex client connected; launch Rex.app and rerun ./scripts/configure-rex-client.')
+    if not client_id and not args.dry_run and not client_drift(config):
+        print('Saved Rex client settings are up to date.')
         return 0
+    if not client_id and args.launch and not args.dry_run:
+        if subprocess.run(['open', '-gj', '-b', 'com.superlogical.rex']).returncode:
+            raise SystemExit('Could not open Rex.app. Install it and retry ./scripts/configure-rex-client --launch.')
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            time.sleep(0.25)
+            client_id = find_macos_app_client(rex_bin)
+            if client_id:
+                break
+    if not client_id:
+        print('No macOS Rex client connected. Open Rex.app and run ./scripts/configure-rex-client.', file=sys.stderr)
+        return int(not args.dry_run)
 
     for rel_path in config.get('themes') or []:
         theme_path = (REPO / rel_path).resolve()
@@ -90,6 +155,8 @@ def main():
         )
 
     if not args.dry_run:
+        if not args.client and check_local(config, wait=True):
+            return 1
         print(f'Applied Rex client themes and settings to {client_id}.')
     return 0
 

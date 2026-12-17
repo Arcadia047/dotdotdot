@@ -43,26 +43,9 @@ return {
 			{
 				"<leader>/",
 				function()
-					local cwd = vim.fn.getcwd()
-					require("fzf-lua").live_grep_native({
-						cwd = vim.fs.root(0, ".git") or vim.fs.root(cwd, ".git") or cwd,
-						exec_empty_query = false,
-						rg_opts = "--column --line-number --no-heading --color=always --smart-case "
-							.. "--fixed-strings --max-columns=4096 --max-columns-preview -e",
-						-- Live search goes to rg. Ctrl-G switches to fzf, matching
-						-- only the path in each path:line:column:text result.
-						fzf_opts = { ["--delimiter"] = ":", ["--nth"] = "1", ["--wrap"] = true },
-						actions = {
-							["ctrl-g"] = {
-								fn = require("fzf-lua.actions").grep_lgrep,
-								header = function(opts)
-									return opts.is_live and "Filter Paths" or "Search Literal Text"
-								end,
-							},
-						},
-					})
+					require("config.search").files()
 				end,
-				desc = "Search Worktree (Literal)",
+				desc = "Search Worktree by File (Literal)",
 			},
 			{ "<leader><space>", "<cmd>FzfLua files<cr>", desc = "Find Files" },
 			{
@@ -203,6 +186,13 @@ return {
 					diagnostics = "nvim_lsp",
 					always_show_bufferline = false,
 					separator_style = "thin",
+				},
+				-- Bufferline derives icon backgrounds from its own options, even
+				-- when the colorscheme already painted the corresponding labels.
+				highlights = {
+					background = { bg = { highlight = "BufferLineBackground", attribute = "bg" } },
+					buffer_visible = { bg = { highlight = "BufferLineBufferVisible", attribute = "bg" } },
+					buffer_selected = { bg = { highlight = "BufferLineBufferSelected", attribute = "bg" } },
 				},
 			}
 		end,

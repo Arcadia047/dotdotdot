@@ -44,7 +44,7 @@ Use the same workflow examples to evaluate future changes.
 
 | Area | Start with | What would justify a different choice |
 | --- | --- | --- |
-| Search | Use [fzf-lua](https://github.com/ibhagwan/fzf-lua) for files, buffers, commands, help, keymaps and [LSP navigation](../../nvim/lua/plugins/lsp.lua). Use its [native live grep](0002-look-up-code-across-the-worktree.md) for worktree text search. | Recheck [preview latency](../interaction-latency.md), file selection and code-action previews before changing pickers. |
+| Search | Use [fzf-lua](https://github.com/ibhagwan/fzf-lua) for files, buffers, commands, help, keymaps and [LSP navigation](../../nvim/lua/plugins/lsp.lua). Show [one result per file](0002-look-up-code-across-the-worktree.md) when searching for text across the worktree. | Recheck [preview latency](../interaction-latency.md), file selection and code-action previews before changing pickers. |
 | Reading and editing | Keep Rosé Pine, file icons, Treesitter, its text objects, mini.pairs, Blink, fzf-lua code-action previews and Conform. | Compare a native alternative when it can preserve the same useful completion, review, and formatting behavior with less configuration. |
 | Running tests | Use Overseer for output, with [separate target selection](../../nvim/lua/config/testing.lua). | Compare the alternatives in the [test decision](0004-test-the-current-context.md) if the correct test cannot be targeted reliably. |
 | Tooling | Keep lazy.nvim and shared libraries that retained plugins actually require. Check language packages against the [selected languages](0005-language-tooling.md). | Avoid maintaining two installation paths that disagree about required tools. |

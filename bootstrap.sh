@@ -230,8 +230,11 @@ configure_rex() {
   run "$rex_bin" skill setup
   if ((dry_run)); then
     "$repo_root/scripts/configure-rex-client" --dry-run
+  elif ((install_tools)); then
+    # Finish installing the other tools before the final installation check.
+    "$repo_root/scripts/configure-rex-client" --launch || log "Rex appearance setup is pending."
   else
-    "$repo_root/scripts/configure-rex-client"
+    "$repo_root/scripts/configure-rex-client" || log "Rex appearance setup is pending."
   fi
 }
 
@@ -353,6 +356,11 @@ check_rex() {
   else
     check_bad "Rex config check failed ($repo_root/rex/init.lua)"
   fi
+  if "$repo_root/scripts/configure-rex-client" --check; then
+    check_ok "Rex client themes, true color and typography"
+  else
+    check_bad "Rex client settings (open Rex.app and run ./scripts/configure-rex-client)"
+  fi
   if json_output="$(rex terminfo status --json 2>/dev/null)" && python3 -c '
 import json, sys
 data = json.loads(sys.stdin.read())
@@ -442,9 +450,14 @@ check_installation() {
   done
   export PATH
 
-  for command_name in aerospace brew clang cmake direnv fd fnm fzf git go gofmt java kotlin kotlinc lazygit lua make mvn nvim psql python3 rex rg shellcheck sqlite3 zoxide zsh; do
+  for command_name in aerospace brew clang cmake direnv fd fnm git go gofmt java kotlin kotlinc lazygit lua make mvn nvim psql python3 rex rg shellcheck sqlite3 zoxide zsh; do
     check_command "$command_name"
   done
+  if fzf --freeze-right=2 --version >/dev/null 2>&1; then
+    check_ok "fzf with pinned filename and count"
+  else
+    check_bad "fzf 0.67+ (brew upgrade fzf if already installed)"
+  fi
   # The shell that launched a fresh install has not loaded the new zsh profile.
   if fnm exec --using=default /bin/sh -c 'command -v node && command -v npm' >/dev/null 2>&1; then
     check_ok "Node and npm (fnm default)"

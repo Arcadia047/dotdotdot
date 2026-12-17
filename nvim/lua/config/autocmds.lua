@@ -73,6 +73,25 @@ vim.api.nvim_create_autocmd("FileType", {
 	end,
 })
 
+-- nvim.dir marks the buffer listed on every render, including R. This event
+-- runs while the listing is writable, before Neovim selects the entry.
+vim.api.nvim_create_autocmd("User", {
+	group = group,
+	pattern = "DirReadPost",
+	callback = function(args)
+		local dir = vim.api.nvim_buf_get_name(args.buf)
+		if vim.fn.isdirectory(dir) ~= 1 then
+			return
+		end
+		vim.bo[args.buf].buflisted = false
+		vim.bo[args.buf].bufhidden = "wipe"
+		if dir ~= "/" then
+			local empty = vim.api.nvim_buf_line_count(args.buf) == 1 and vim.fn.getline(1) == ""
+			vim.api.nvim_buf_set_lines(args.buf, 0, empty and 1 or 0, false, { "../" })
+		end
+	end,
+})
+
 vim.api.nvim_create_autocmd("FileType", {
 	group = group,
 	pattern = "directory",
@@ -84,6 +103,9 @@ vim.api.nvim_create_autocmd("FileType", {
 		local function map(key, action, desc)
 			vim.keymap.set("n", key, action, { buffer = args.buf, desc = desc })
 		end
+		vim.keymap.set("n", "<CR>", function()
+			return vim.api.nvim_get_current_line() == "../" and "<Plug>(nvim-dir-up)" or "<Plug>(nvim-dir-open)"
+		end, { buffer = args.buf, expr = true, desc = "Open directory entry" })
 		map("<leader>e", function()
 			local previous = vim.fn.bufnr("#")
 			if previous > 0 then
