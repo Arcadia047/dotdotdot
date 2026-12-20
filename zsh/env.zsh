@@ -38,10 +38,12 @@ fi
 # Remove retired runtime managers and paths that this module reconstructs.
 # Machine-set JAVA_HOME is respected as-is; the repo never defaults it.
 typeset -a _dotdotdot_clean_path
-typeset -a _dotdotdot_clean_path
 typeset _dotdotdot_entry
 for _dotdotdot_entry in "${path[@]}"; do
   case "$_dotdotdot_entry" in
+    "$HOME/Library/Application Support/Coursier/bin")
+      [[ -d "$_dotdotdot_entry" ]] && _dotdotdot_clean_path+=("$_dotdotdot_entry")
+      ;;
     "$HOME"/.nvm/* | "$HOME"/.pyenv/* | "$HOME"/opt/anaconda3/* | /usr/local/opt/ruby/* | /usr/local/lib/ruby/* | /Library/Frameworks/Python.framework/Versions/3.9/* | */opt/openjdk@*/libexec/openjdk.jdk/Contents/Home/bin | /opt/homebrew/opt/libpq/bin | /usr/local/opt/libpq/bin | "$HOME/.cargo/bin")
       ;;
     *) _dotdotdot_clean_path+=("$_dotdotdot_entry") ;;
@@ -57,7 +59,6 @@ _dotdotdot_prepend_candidates=("${DOTDOTDOT_PATH_PREPEND[@]}")
 _dotdotdot_prepend_candidates+=(
   "$HOME/.local/bin"
   "$HOME/go/bin"
-  "$HOME/Library/Application Support/Coursier/bin"
   "$HOME/.bun/bin"
   "$HOME/.local/share/nvim/mason/bin"
 )

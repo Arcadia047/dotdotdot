@@ -192,8 +192,10 @@ local function task_for_buffer(bufnr)
 	if ft == "scala" then
 		if vim.fn.executable("scala-cli") == 1 then
 			return { name = "Run " .. vim.fs.basename(file), cmd = "scala-cli", args = { "run", file }, cwd = project }
+		elseif vim.fn.executable("scala") == 1 then
+			return { name = "Run " .. vim.fs.basename(file), cmd = "scala", args = { file }, cwd = project }
 		end
-		return { name = "Run " .. vim.fs.basename(file), cmd = "scala", args = { file }, cwd = project }
+		return nil
 	end
 
 	if ft == "kotlin" then
