@@ -1,0 +1,3 @@
+# The profile also checks MacTeX and VS Code independently of their installer.
+brew "ghostscript"
+brew "pandoc"

@@ -10,6 +10,8 @@
 | **Terminal tab** | One place to work within a terminal session, such as a shell, an editor, or an agent. |
 | **Agent session** | A conversation with an agent. It can take place in a browser or a terminal. Starting a conversation does not by itself start a new development ticket. |
 | **Local service** | A program kept running on the Mac for use across work sessions, independently of any one ticket. |
+| **Setup profile** | The tools needed for one optional workflow that can be installed and checked independently. |
+| **Worktree retirement** | Releasing a ticket checkout after verifying its integration and preserving any unique work. The branch can remain available. |
 | **Code lookup** | Finding the relevant code from a clue such as a method name or configuration key, without knowing the file in advance. |
 | **Buffer** | An open document in the editor. Switching away leaves its edits available when the user returns. |
 | **Ancestor directory** | A directory above the current one on the path shown by the shell. It can be several levels up, even if the user has never stopped there. |

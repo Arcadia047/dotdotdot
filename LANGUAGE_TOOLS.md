@@ -23,7 +23,10 @@ in Mason. Install Rex and its CLI separately for the full terminal setup.
 
 ## Updates and migration
 
-Run `./bootstrap.sh --install` after syncing the checkout on each Mac.
+On a migrated Mac, start with `./bootstrap.sh --check` and
+`./bootstrap.sh --audit`. Check [optional workflows](docs/development-setup.md)
+separately. For a fresh setup or to repair gaps in the base environment,
+preview `./bootstrap.sh --install --dry-run` and run `./bootstrap.sh --install`.
 Restart Neovim and use a fresh login shell before running the checks.
 Setup fills gaps. Choose upgrades separately.
 

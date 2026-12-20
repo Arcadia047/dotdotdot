@@ -32,6 +32,12 @@ the Mason executables into PATH, including `psql`, `shfmt` and `stylua`.
 ./bootstrap.sh --check
 ```
 
+For a migrated Mac, start with `./bootstrap.sh --audit` and
+`./scripts/worktree-report --sizes`. The [setup and ticket guide](docs/development-setup.md)
+explains the optional cloud, containers, documents and media profiles,
+machine-only tools and the checks before retiring a checkout.
+Use `./bootstrap.sh --profile documents --check` to check one workflow.
+
 When migrating a Mac, use the [tool ownership and upgrade guide](LANGUAGE_TOOLS.md#updates-and-migration).
 A Git update and a Neovim restart alone can leave new language tools missing
 and old Mason executables ahead of Homebrew.

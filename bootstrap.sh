@@ -11,18 +11,24 @@ brew_bin=""
 dry_run=0
 install_tools=0
 check_only=0
+audit_only=0
+selected_profile=""
 check_failures=0
 
 usage() {
   cat <<'EOF'
 Usage: ./bootstrap.sh [--dry-run] [--install] [--check]
+       ./bootstrap.sh --profile NAME (--check | --install [--dry-run])
+       ./bootstrap.sh --audit
 
 Links this repository into $HOME and backs up conflicting paths under:
   ~/.dotfiles-backups/<timestamp>/
 
 Options:
   --dry-run   Show actions without changing the machine
-  --install   Install Homebrew when needed, then all declared apps and tools
+  --install   Install the base and machine packages, or only a selected profile
+  --profile   Select cloud, containers, documents or media without relinking dotfiles
+  --audit     Compare installed Homebrew packages with package declarations
   --check     Read-only report for dependencies, links, Rex, Java and editor tools
   -h, --help  Show this help message
 
@@ -30,6 +36,8 @@ Examples:
   ./bootstrap.sh --dry-run --install
   ./bootstrap.sh --install
   ./bootstrap.sh --check
+  ./bootstrap.sh --audit
+  ./bootstrap.sh --profile documents --check
 
 Machine preferences are read from ~/.config/dotdotdot/machine.zsh.
 Copy zsh/machine.example.zsh there to override the default Java version or PATH.
@@ -450,7 +458,7 @@ check_installation() {
   done
   export PATH
 
-  for command_name in aerospace brew clang cmake direnv fd fnm git go gofmt java kotlin kotlinc lazygit lua make mvn nvim psql python3 rex rg shellcheck sqlite3 zoxide zsh; do
+  for command_name in aerospace brew clang cmake direnv fd fnm gh git git-lfs go gofmt java kotlin kotlinc lazygit lua make mvn nvim psql python3 rex rg shellcheck sqlite3 zoxide zsh; do
     check_command "$command_name"
   done
   if fzf --freeze-right=2 --version >/dev/null 2>&1; then
@@ -514,6 +522,14 @@ main() {
     --check)
       check_only=1
       ;;
+    --audit)
+      audit_only=1
+      ;;
+    --profile)
+      [[ -z "$selected_profile" && $# -gt 1 && -n "$2" ]] || die "Specify one profile name."
+      shift
+      selected_profile="$1"
+      ;;
     -h | --help)
       usage
       exit 0
@@ -530,7 +546,33 @@ main() {
     die "--check cannot be combined with --dry-run or --install."
   fi
 
+  if ((audit_only)) && [[ -n "$selected_profile" || $check_only == 1 || $dry_run == 1 || $install_tools == 1 ]]; then
+    die "--audit must be used alone."
+  fi
+
   require_supported_system
+
+  if ((audit_only)) || [[ -n "$selected_profile" ]]; then
+    if [[ -n "$selected_profile" ]]; then
+      case "$selected_profile" in
+      cloud | containers | documents | media) ;;
+      *) die "Unknown profile: $selected_profile" ;;
+      esac
+      ((install_tools || check_only)) || die "Choose --install or --check with --profile."
+    fi
+    local -a flags
+    flags=(--audit)
+    if ((install_tools)); then
+      ensure_command_line_tools
+      flags=(--profile "$selected_profile" --install)
+      if ((dry_run)); then flags+=(--dry-run); fi
+    elif ((check_only)); then
+      flags=(--profile "$selected_profile" --check)
+    fi
+    configure_homebrew || die "Homebrew is required for this check."
+    python3 -B "$repo_root/scripts/environment.py" "${flags[@]}"
+    return
+  fi
 
   if ((check_only)); then
     check_installation

@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Inventory linked checkouts. No changes to Git refs, files or running sessions."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+SKIP = {".git", ".venv", "venv", "node_modules", "__pycache__", ".tox", ".gradle",
+        ".mypy_cache", ".cache", ".pnpm-store", ".build", "build", "target", "dist",
+        ".next", ".turbo", "vendor", "DerivedData", "Pods", "site-packages"}
+
+
+def git(repo, *args):
+    result = subprocess.run(["git", "--no-optional-locks", "-c", "core.fsmonitor=false",
+                             "-C", str(repo), *args], capture_output=True)
+    if result.returncode:
+        raise RuntimeError(os.fsdecode(result.stderr).strip() or f"git {args[0]} failed")
+    return os.fsdecode(result.stdout)
+
+
+def discover(root, errors):
+    if not root.is_dir():
+        errors.append(f"Missing directory {root}")
+        return
+    for folder, dirs, files in os.walk(root, onerror=lambda e: errors.append(str(e))):
+        if ".git" in dirs or ".git" in files:
+            yield Path(folder)
+        dirs[:] = sorted(name for name in dirs if name not in SKIP)
+
+
+def worktrees(repo):
+    listing = git(repo, "worktree", "list", "--porcelain", "-z")
+    for record in listing.split("\0\0"):
+        if record:
+            fields = [s.partition(" ") for s in record.split("\0") if s]
+            yield {key: value for key, _, value in fields}
+
+
+def working_directories():
+    try:
+        tool = shutil.which("lsof") or "/usr/sbin/lsof"
+        snapshot = subprocess.check_output([tool, "-nP", "-a", "-u", str(os.getuid()),
+                                            "-d", "cwd", "-Fn"], timeout=12,
+                                           stderr=subprocess.DEVNULL)
+        return {Path(os.fsdecode(s[1:])) for s in snapshot.splitlines()
+                if s.startswith(b"n/")} or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def owner(path):
+    home = Path.home()
+    for folder, name in (("orca/workspaces", "Orca"), (".codex/worktrees", "Codex"),
+                         ("worktrees", "manual")):
+        if home / folder in path.parents:
+            return name
+    return "other"
+
+
+def inspect(repo, entry, base, dirs, sizes):
+    path = Path(entry["worktree"])
+    row = dict(path=str(path), owner=owner(path), head=entry.get("HEAD"),
+               branch=entry.get("branch", "").removeprefix("refs/heads/") or None,
+               locked="locked" in entry, prunable="prunable" in entry,
+               missing=not path.is_dir(), cwd=None, ahead=None, tracked=None,
+               untracked=None, ignored_groups=None, kib=None, action="hold")
+    if row["missing"] or row["prunable"]:
+        return row
+    if dirs is not None:
+        row["cwd"] = any(p == path or path in p.parents for p in dirs)
+    if sizes:
+        row["kib"] = int(subprocess.check_output(["du", "-sk", str(path)]).split()[0])
+    if row["locked"]:
+        return row
+    # Ensure a missing .git file can't silently redirect status to a parent repo.
+    if not (path / ".git").exists() or Path(git(path, "rev-parse", "--show-toplevel").rstrip("\n")) != path:
+        raise RuntimeError(f"Cannot verify checkout at {path}")
+    if base and row["head"]:
+        row["ahead"] = int(git(repo, "rev-list", "--count", f"refs/heads/{base}..{row['head']}"))
+    status = git(path, "status", "--porcelain=v1", "-z", "--no-renames",
+                 "--ignore-submodules=none", "--untracked-files=all")
+    changes = [s for s in status.split("\0") if s]
+    row["untracked"] = sum(s.startswith("?? ") for s in changes)
+    row["tracked"] = len(changes) - row["untracked"]
+    ignored = git(path, "ls-files", "-z", "--others", "--ignored", "--exclude-standard",
+                  "--directory")
+    row["ignored_groups"] = ignored.count("\0")
+    if row["ahead"] == 0 and not changes and row["cwd"] is False:
+        row["action"] = "inspect ignored files" if ignored else "review"
+    return row
+
+
+def report(args):
+    errors, groups, seen = [], [], set()
+    paths = args.repo or discover(Path.home() / "projects", errors)
+    dirs = working_directories()
+    for repo in paths:
+        try:
+            primary, *linked = worktrees(repo)
+            main = primary["worktree"]
+            if main in seen:
+                continue
+            seen.add(main)
+            if not linked:
+                continue
+            branches = git(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads/").splitlines()
+            choices = [args.base] if args.base else ["main", "master"]
+            base = next((b for b in choices if b in branches), None)
+            if args.base and not base:
+                errors.append(f"{repo} has no local branch {args.base}")
+            rows = []
+            groups.append(dict(primary=main, base=base, linked=rows))
+            for entry in linked:
+                try:
+                    rows.append(inspect(repo, entry, base, dirs, args.sizes))
+                except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+                    errors.append(f"{entry['worktree']} • {exc}")
+                    rows.append(dict(path=entry["worktree"], action="hold", error=str(exc)))
+        except (RuntimeError, OSError, ValueError, KeyError) as exc:
+            errors.append(f"{repo} • {exc}")
+    return dict(repositories_scanned=len(seen), repositories=groups, errors=errors)
+
+
+def display(data):
+    print(f"{data['repositories_scanned']} repositories scanned. Showing linked checkouts only.")
+    for group in data["repositories"]:
+        print(f"\n{group['primary']} (base {group['base'] or 'unknown'})")
+        for row in group["linked"]:
+            print(f"  {row['action'].upper()}  {row['path']}")
+            if "error" in row:
+                continue
+            fields = [row["owner"], row["branch"] or "detached", (row["head"] or "")[:10]]
+            fields.extend(k for k in ("locked", "prunable", "missing") if row[k])
+            if row["kib"] is not None:
+                fields.append(f"{row['kib'] / 1024:.1f} MiB")
+            if row["tracked"] is not None:
+                for key in ("ahead", "tracked", "untracked", "ignored_groups", "cwd"):
+                    fields.append(f"{key}={row[key] if row[key] is not None else 'unknown'}")
+            print("    " + "  ".join(fields))
+    for error in data["errors"]:
+        print("Incomplete scan •", error, file=sys.stderr)
+    print("\nBefore retirement, check sessions, unique files, submodules and workspace notes with the owner.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--repo", type=Path, action="append", help="Check one repository (repeatable)")
+    parser.add_argument("--base", help="Compare with a local branch (defaults to main, then master)")
+    parser.add_argument("--sizes", action="store_true", help="Include disk usage from du")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args()
+    data = report(args)
+    if args.json:
+        print(json.dumps(data, indent=2))
+    else:
+        display(data)
+    sys.exit(int(bool(data["errors"])))

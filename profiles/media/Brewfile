@@ -1,0 +1,3 @@
+brew "ffmpeg"
+brew "imagemagick"
+brew "mpv"
