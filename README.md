@@ -48,7 +48,7 @@ Bootstrap backs up conflicting paths before linking. It links `~/.config/rex/ini
 
 `./scripts/check` runs syntax/style checks and disposable-home regression tests for Rex `init.lua` bindings (`rex config check`), Neovim OSC 7577 resume signing, Ghostty palette parity, Java selection, shell theme refresh, and bootstrap idempotence. It needs Python, Neovim, ShellCheck, StyLua, and shfmt (Brewfile plus Mason). It does not run project code or affect live sessions.
 
-`./bootstrap.sh --check` inspects this machine's commands, package declarations, links, Rex config/terminfo/skills, Java selection and each required editor tool. It checks installation state. The interactive tests below exercise the running tools.
+`./bootstrap.sh --check` inspects this machine's commands, package declarations, links, [terminal fonts and settings](#terminal-typography), Rex config/terminfo/skills, Java selection and each required editor tool. The interactive tests below exercise the running tools.
 
 ## Daily workflow
 
@@ -86,7 +86,7 @@ Rex replaces both WezTerm and tmux with a native macOS client (`libghostty` rend
   Use swap recovery for unsaved text and relaunch services after reboot.
 - **Client appearance** — [Rex settings](rex/client-settings.json) follow macOS
   with Rosé Pine Dawn in light mode and Main in dark mode. The font is
-  `Maple Mono NL NFM` at 17 pt with ligatures off. Run
+  `Maple Mono NL NFM` at 16 pt with `LXGW WenKai` fallback and ligatures off. Run
   `./scripts/configure-rex-client --launch` to reapply these choices.
 - **Terminfo & agent integration:** `rex terminfo setup` installs `xterm-rex` and an SSH downgrade guard (`TERM=xterm-256color` for hosts without `xterm-rex`). `rex skill setup` maintains `~/.agents/skills/rex` and `~/.claude/skills/rex` so coding agents (including Antigravity, Claude Code, and Codex) can control Rex via `$REX_BLOCK`.
 
@@ -252,10 +252,46 @@ Copy `zsh/machine.example.zsh` to `${XDG_CONFIG_HOME:-~/.config}/dotdotdot/machi
 
 For a Java 17 project with jdtls on Java 25, install both JDKs and export the two version preferences as 17 and 25 respectively. A nonexistent requested JDK is an error, never a silent fallback. Machine-only JDK packages can live in `Brewfile.local` alongside the machine profile.
 
-## Theme state
+## Terminal typography
 
-Rex uses `Maple Mono NL NFM` at 17 pt, with mono-width Nerd Font symbols and
-ligatures disabled (`brew install --cask font-maple-mono-nl-nf`, in `Brewfile`).
+Rex uses `Maple Mono NL NFM` at 16 pt with native character spacing, a −5%
+line-height adjustment and ligatures disabled. `LXGW WenKai` (霞鹜文楷)
+supplies missing CJK glyphs. Shell tools and terminal Neovim share this grid.
+
+`./bootstrap.sh --install` installs [WenKai](https://formulae.brew.sh/cask/font-lxgw-wenkai)
+with Homebrew. [The font installer](scripts/terminal-fonts) downloads
+`MapleMonoNL-NFMono-unhinted.zip` from [v8.0-beta.3](https://github.com/subframe7536/maple-font/releases/tag/v8.0-beta.3)
+(font version 8.003), checks its SHA-256 and adds missing faces to
+`~/Library/Fonts`. It leaves existing files alone. The older
+`font-maple-mono-nl-nf` cask has a different family and wider symbols.
+Both installation and `./bootstrap.sh --check` verify the enabled family
+and face names in macOS. Resolve disabled fonts or filename conflicts in
+Font Book before retrying.
+
+After installing Orca or VS Code, run `./scripts/configure-terminal-settings`
+or rerun bootstrap. Both merge [only the terminal keys](terminal/settings.json)
+for installed apps or existing settings files. They preserve JSONC comments,
+editor preferences and unrelated settings. Use `--dry-run` to preview and
+`--check` to detect drift. Save any pending settings edits first.
+
+- **VS Code** uses `~/Library/Application Support/Code/User/settings.json`.
+  The documents profile also applies these settings when it installs VS Code.
+- **Orca** uses [portable settings](https://github.com/stablyai/orca/blob/main/docs/site/content/docs/settings.mdx#settings-file)
+  in `~/.orca/settings.json` for the default profile. The check verifies this
+  file. **If Settings → General has no settings.json entry**, as in 1.4.310
+  on the baseline Mac, use **Settings → Terminal** once per Mac. Set **Font
+  family** to `Maple Mono NL NFM, LXGW WenKai`, **Font size** to `16`,
+  **Font weight** to `500`, **Bold font weight** to `700`, **Line height** to
+  `1` and **Font ligatures** to **Off**. The picker may show “No matching
+  fonts” for the list. Reopen Settings to confirm the saved value.
+
+In a terminal at least 55 columns wide, run `cat terminal/grid.txt` in Rex,
+Orca and VS Code. Open the [same sample](terminal/grid.txt) in terminal
+Neovim with room for the gutter. All five rows should end at column 55
+with the separators aligned. Check WenKai strokes in `繁體漢字`, one cell
+per icon, and separate characters in `-> => != ===`.
+
+## Theme state
 
 Appearance follows macOS light/dark mode automatically across Rex,
 Powerlevel10k, shell highlighting/suggestions, fzf, and Neovim (including its

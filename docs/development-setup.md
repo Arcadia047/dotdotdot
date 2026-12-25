@@ -43,9 +43,11 @@ Profile installation uses Homebrew Bundle with `--no-upgrade`. It skips
 dotfile linking, Rex setup and default runtime selection. The documents
 installer reuses a working MacTeX installation in `/Library/TeX/texbin`
 and an existing VS Code. If absent, it uses the MacTeX distribution without
-the extra GUI applications, VS Code and LaTeX Workshop. An incomplete TeX
-installation needs review first. Preview shows the extension check without
-invoking VS Code.
+the extra GUI applications, VS Code and LaTeX Workshop. The profile merges
+[terminal typography](../README.md#terminal-typography) into VS Code's user
+settings and leaves the editor font alone. An incomplete TeX installation
+needs review first. Preview shows the extension check and terminal settings
+command without invoking VS Code.
 
 The audit compares formula and cask names, ignoring tap prefixes and versions.
 Missing base or machine packages fail the audit. Optional gaps are informational.

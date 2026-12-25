@@ -94,6 +94,18 @@ class Environment(unittest.TestCase):
             env.documents(False)
             run.assert_not_called()
 
+    def test_documents_install_configures_only_the_vs_code_terminal(self):
+        for cmd in ("gs", "pandoc"):
+            self.executable(cmd, "exit 0")
+        settings = self.home / "Library/Application Support/Code/User/settings.json"
+        with patch.dict(os.environ, self.vars), patch.object(env, "tex_available", return_value=True), \
+                patch.object(env, "editor", return_value="code"), patch.object(env, "has_extension", return_value=True):
+            env.profile("documents", True, True)
+            self.assertFalse(settings.exists())
+            env.profile("documents", True, False)
+        self.assertEqual(json.loads(settings.read_bytes())["terminal.integrated.fontSize"], 16)
+        self.assertFalse((self.home / ".orca/settings.json").exists())
+
     def test_profile_fails_when_brew_or_a_command_is_missing(self):
         with patch.object(env.subprocess, "run", side_effect=subprocess.CalledProcessError(1, "brew")):
             with self.assertRaises(subprocess.CalledProcessError):

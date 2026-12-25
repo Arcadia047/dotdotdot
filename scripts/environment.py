@@ -120,6 +120,7 @@ def profile(name, install, dry):
         run(["brew", "bundle", "install", *args], dry)
         if name == "documents":
             documents(dry)
+            run([str(ROOT / "scripts/configure-terminal-settings"), "--app", "vscode"], dry)
         if dry:
             return 0
     subprocess.run(["brew", "bundle", "check", *args], check=True)

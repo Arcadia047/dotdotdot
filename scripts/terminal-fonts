@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Install the measured Maple build and check macOS font registrations."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+
+MAPLE = 'Maple Mono NL NFM'
+WENKAI = 'LXGW WenKai'
+URL = ('https://github.com/subframe7536/maple-font/releases/download/'
+       'v8.0-beta.3/MapleMonoNL-NFMono-unhinted.zip')
+SHA256 = 'a1729cf0ca93a2ea75c62d65f90fd011c45b40169bfed8d3b6b800ace58886d0'
+FACES = {f'MapleMonoNL-NFM-{style}' for style in (
+    'Thin', 'ExtraLight', 'Light', 'Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold',
+    'ThinItalic', 'ExtraLightItalic', 'LightItalic', 'Italic', 'MediumItalic',
+    'SemiBoldItalic', 'BoldItalic', 'ExtraBoldItalic',
+)}
+
+
+def missing_fonts():
+    # Filenames and Homebrew receipts cannot tell us which family is enabled.
+    result = subprocess.check_output(['/usr/sbin/system_profiler', 'SPFontsDataType', '-json'])
+    active = {(face.get('family'), face.get('_name'))
+              for entry in json.loads(result)['SPFontsDataType']
+              if entry.get('enabled') == 'yes' and entry.get('valid') == 'yes'
+              for face in entry.get('typefaces', [])
+              if face.get('enabled') == 'yes' and face.get('valid') == 'yes'}
+    return {face for face in FACES if (MAPLE, face) not in active}, (WENKAI, 'LXGWWenKai-Regular') not in active
+
+
+def install_maple(directory, missing):
+    # Only link expected faces into Fonts. A collision must never replace a user's file.
+    names = [face + '.ttf' for face in sorted(missing)]
+    for name in names:
+        if os.path.lexists(directory / name):
+            raise RuntimeError(f'{directory / name} exists but is inactive or incorrect. Check Font Book.')
+
+    directory.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=directory.parent) as temp:
+        folder = Path(temp)
+        archive = folder / 'maple.zip'
+        subprocess.run(['/usr/bin/curl', '--fail', '--silent', '--show-error', '--location',
+                        '--proto', '=https', '--retry', '2', '--output', str(archive), URL], check=True)
+        if hashlib.sha256(archive.read_bytes()).hexdigest() != SHA256:
+            raise RuntimeError('Maple Mono archive SHA-256 mismatch. No fonts installed.')
+        with zipfile.ZipFile(archive) as package:
+            for name in names:
+                (folder / name).write_bytes(package.read(name))
+        for name in names:
+            os.link(folder / name, directory / name)
+    print(f'Installed {len(names)} {MAPLE} faces in {directory}.')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--install', action='store_true', help='Install missing Maple faces after brew bundle')
+    mode.add_argument('--check', action='store_true', help='Check both families without downloading anything')
+    args = parser.parse_args()
+
+    missing_maple, missing_wenkai = missing_fonts()
+    if args.install and missing_maple:
+        install_maple(Path.home() / 'Library/Fonts', missing_maple)
+        missing_maple, missing_wenkai = missing_fonts()
+    if missing_maple:
+        print(f'{MAPLE} missing or disabled: {", ".join(sorted(missing_maple))}', file=sys.stderr)
+    if missing_wenkai:
+        print(f'{WENKAI} missing or disabled. Check font-lxgw-wenkai and Font Book.', file=sys.stderr)
+    return int(bool(missing_maple or missing_wenkai))
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, KeyError, RuntimeError, subprocess.CalledProcessError,
+            zipfile.BadZipFile) as exc:
+        sys.exit(f'Terminal font setup failed: {exc}')

@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Merge only terminal typography into the default Orca and VS Code JSONC files."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import sys
+import tempfile
+
+SETTINGS = Path(__file__).resolve().parents[1] / 'terminal/settings.json'
+APPS = {
+    'orca': ('Orca', '.orca/settings.json'),
+    'vscode': ('Visual Studio Code', 'Library/Application Support/Code/User/settings.json'),
+}
+
+
+def mask_jsonc(text):
+    """Keep offsets for editing the original text. Never match comment markers inside strings."""
+    clean = list(text)
+    previous = comma = None
+    for token in re.finditer(r'"(?:[^"\\]|\\.)*"|//[^\r\n]*|/\*[\s\S]*?\*/|[^ \t\r\n]', text):
+        value = token.group()
+        if value.startswith(('//', '/*')):
+            clean[token.start():token.end()] = ' ' * len(value)
+            continue
+        if value in ('}', ']') and comma is not None:
+            clean[comma] = ' '
+        comma = token.start() if value == ',' and previous not in ('{', '[', ',') else None
+        previous = value
+    return ''.join(clean)
+
+
+def invalid_number(token):
+    # Python's decoder also accepts NaN and infinities, which are invalid in JSONC.
+    raise ValueError(f'Invalid number {token}')
+
+
+def merge(text, desired):
+    newline = '\r\n' if '\r\n' in text else '\n'
+    clean = mask_jsonc(text)
+    if not clean.strip():
+        prefix = text + newline if text else ''
+        return prefix + json.dumps(desired, indent=2).replace('\n', newline) + newline, list(desired)
+
+    # Validate the whole document first. raw_decode skips each entire nested value.
+    decoder = json.JSONDecoder(parse_constant=invalid_number)
+    if not isinstance(decoder.decode(clean), dict):
+        raise ValueError('Expected a settings object')
+    start = clean.index('{') + 1
+    pos = start
+    separator = re.compile(r'\s*:\s*')
+    seen = set()
+    edits = []
+    changed = []
+    while (key_start := clean.find('"', pos)) != -1:
+        key, end = decoder.raw_decode(clean, key_start)
+        if key in seen:
+            raise ValueError(f'Duplicate top-level setting {key}')
+        seen.add(key)
+        value_start = separator.match(clean, end).end()
+        actual, pos = decoder.raw_decode(clean, value_start)
+        if key not in desired:
+            continue
+        wanted = desired[key]
+        if actual == wanted and isinstance(actual, bool) == isinstance(wanted, bool):
+            continue
+        if isinstance(actual, (dict, list)):
+            raise ValueError(f'Expected a scalar at {key}')
+        edits.append((value_start, pos, json.dumps(wanted)))
+        changed.append(key)
+    for left, right, replacement in reversed(edits):
+        text = text[:left] + replacement + text[right:]
+
+    missing = [key for key in desired if key not in seen]
+    if missing:
+        indent = re.search(r'\n([ \t]+)"', clean)
+        padding = indent.group(1) if indent else '  '
+        fields = [padding + json.dumps(key) + ': ' + json.dumps(desired[key]) for key in missing]
+        # Insert before existing entries so their trailing commas and comments stay together.
+        addition = newline + (',' + newline).join(fields) + (',' if seen else '')
+        if not text[start:].startswith(('\r', '\n')):
+            addition += newline
+        text = text[:start] + addition + text[start:]
+    return text, changed + missing
+
+
+def save(path, original, updated):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix='.settings.', suffix='.tmp')
+    staged = Path(name)
+    try:
+        with os.fdopen(fd, 'wb') as tmp:
+            tmp.write(updated)
+        if original is None:
+            os.link(staged, path)
+        else:
+            if path.read_bytes() != original:
+                raise RuntimeError('Settings changed while editing. Retry.')
+            staged.chmod(stat.S_IMODE(path.stat().st_mode))
+            staged.replace(path)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--dry-run', action='store_true')
+    mode.add_argument('--check', action='store_true')
+    parser.add_argument('--app', choices=APPS, help='Configure just this app, even before first launch')
+    args = parser.parse_args()
+    settings = json.loads(SETTINGS.read_text(encoding='utf-8'))
+    drift = False
+    for app, (name, relative) in APPS.items():
+        path = Path.home() / relative
+        if args.app and app != args.app:
+            continue
+        if not args.app and not os.path.lexists(path) and not any(
+            (base / (name + '.app')).is_dir() for base in (Path('/Applications'), Path.home() / 'Applications')
+        ):
+            continue
+        try:
+            if path.is_symlink():
+                path = path.resolve(strict=True)
+            original = path.read_bytes() if path.exists() else None
+            raw = original or b''
+            text, changes = merge(raw.decode('utf-8-sig'), settings[app])
+            if changes:
+                drift = True
+                if not (args.dry_run or args.check):
+                    encoding = 'utf-8-sig' if raw.startswith(b'\xef\xbb\xbf') else 'utf-8'
+                    save(path, original, text.encode(encoding))
+                action = 'drift' if args.check else '[dry-run] would set' if args.dry_run else 'set'
+                print(f'{path}: {action} {", ".join(changes)}')
+            else:
+                print(f'{path}: terminal settings up to date.')
+        except (OSError, ValueError, RuntimeError) as exc:
+            sys.exit(f'Cannot configure {path}: {exc}')
+        if app == 'orca':
+            print('Orca: if Settings → General lacks settings.json, apply Settings → Terminal manually (README).')
+    return int(args.check and drift)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

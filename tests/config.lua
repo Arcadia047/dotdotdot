@@ -165,6 +165,27 @@ check("editor palette colors match theme/palette.tsv in both modes", function()
 	equal(theme.colors("light").base, "#faf4ed")
 	equal(theme.colors("light").text, "#464261")
 end)
+check("terminal Neovim keeps the 55-column typography grid and single-cell icons", function()
+	require("config.options")
+	equal(vim.g.have_nerd_font, true)
+	equal(vim.o.ambiwidth, "single")
+	local rows = vim.fn.readfile(repo .. "/terminal/grid.txt")
+	equal(#rows, 5)
+	for _, row in ipairs(rows) do
+		equal(vim.fn.strdisplaywidth(row), 55)
+		local cells, column = {}, 1
+		for _, ch in ipairs(vim.fn.split(row, "\\zs")) do
+			cells[column] = ch
+			column = column + vim.fn.strdisplaywidth(ch)
+		end
+		for col = 1, 55, 9 do
+			equal(cells[col], "|")
+		end
+	end
+	for _, icon in ipairs(vim.fn.split("󰈙", "\\zs")) do
+		equal(vim.fn.strdisplaywidth(icon), 1)
+	end
+end)
 print(string.format("%d checks, %d failures", checks, failures))
 if failures > 0 then
 	vim.cmd("cquit")

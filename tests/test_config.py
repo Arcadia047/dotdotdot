@@ -244,7 +244,9 @@ fi
                 {'id': 'night', 'name': 'dotdotdot-rose-pine-main'},
             ]).encode(),
             'lightThemeID': 'day', 'darkThemeID': 'night',
-            'terminalFontName': 'Maple Mono NL NFM', 'terminalFontPointSize': 17,
+            'terminalFontName': 'Maple Mono NL NFM', 'terminalFontPointSize': 16,
+            'terminalCellHeightPercent': -5, 'terminalCharacterSpacing': '0',
+            'terminalFallbackFontNames': ['LXGW WenKai'],
             'terminalUseThemePalette': False, 'terminalAllowsLigatures': False,
         }
         prefs.update(overrides)
@@ -254,11 +256,28 @@ fi
         check = ['python3', 'scripts/configure-rex-client', '--check']
         self.run_command(check, success=False)
         self.write_rex_preferences(lightThemeID='night', terminalFontPointSize=20,
+                                   terminalCellHeightPercent=0, terminalCharacterSpacing='-1',
+                                   terminalFallbackFontNames=['Other', 'LXGW WenKai'],
                                    terminalUseThemePalette=True)
         drift = self.run_command(check, success=False)
-        for field in ('themes.light.palette', 'terminal.typography.size', 'terminal.colors.palette'):
+        for field in ('themes.light.palette', 'terminal.typography.size', 'terminal.colors.palette',
+                      'terminal.typography.line_height', 'terminal.advanced_fonts.character_spacing',
+                      'terminal.advanced_fonts.fallback_fonts'):
             self.assertIn(field, drift)
         self.write_rex_preferences()
+        self.run_command(check)
+
+    def test_rex_fallback_order_and_native_spacing_type_matter(self):
+        settings = self.root / 'rex.json'
+        config = json.loads((REPO / 'rex/client-settings.json').read_text())
+        config['settings']['client.setting.terminal.advanced_fonts.fallback_fonts'] = 'LXGW WenKai, Menlo'
+        settings.write_text(json.dumps(config))
+        check = ['scripts/configure-rex-client', '--settings', str(settings), '--check']
+        self.write_rex_preferences(terminalFallbackFontNames=['Menlo', 'LXGW WenKai'], terminalCharacterSpacing=0)
+        drift = self.run_command(check, success=False)
+        self.assertIn('fallback_fonts', drift)
+        self.assertIn('character_spacing', drift)
+        self.write_rex_preferences(terminalFallbackFontNames=['LXGW WenKai', 'Menlo'])
         self.run_command(check)
 
     def test_configure_rex_client_applies_themes_and_settings_and_supports_dry_run(self):
@@ -304,9 +323,14 @@ fi
         self.assertIn('-C client:mac do client.setting.terminal.typography.font value=Maple Mono NL NFM', calls)
         self.assertIn('-C client:mac do client.setting.themes.dark.palette value=dotdotdot-rose-pine-main', calls)
         self.assertIn('-C client:mac do client.setting.themes.light.palette value=dotdotdot-rose-pine-dawn', calls)
-        self.assertIn('-C client:mac do client.setting.terminal.typography.size value=17', calls)
+        self.assertIn('-C client:mac do client.setting.terminal.typography.size value=16', calls)
+        self.assertIn('-C client:mac do client.setting.terminal.typography.line_height value=-5', calls)
+        self.assertIn('-C client:mac do client.setting.terminal.advanced_fonts.character_spacing value=0', calls)
+        self.assertIn('-C client:mac do client.setting.terminal.advanced_fonts.fallback_fonts value=LXGW WenKai', calls)
         self.assertIn('-C client:mac do client.setting.terminal.colors.palette value=false', calls)
         self.assertIn('-C client:mac do client.setting.terminal.advanced_fonts.ligatures value=false', calls)
+        self.run_command(['/bin/bash', '-c', 'source ./bootstrap.sh; configure_rex'])
+        self.assertEqual((self.root/'rex-do.calls').read_text().splitlines(), calls + ['terminfo setup', 'skill setup'])
 
     def test_bootstrap_check_rex_rejects_missing_terminfo_or_skills(self):
         fake_bin = self.root/'bin'

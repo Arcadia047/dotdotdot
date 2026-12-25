@@ -30,14 +30,22 @@ def client_drift(config):
         'themes.dark.palette': themes.get(prefs.get('Workspace.darkThemeID')),
         'terminal.typography.font': prefs.get('Workspace.terminalFontName'),
         'terminal.typography.size': prefs.get('Workspace.terminalFontPointSize'),
+        'terminal.typography.line_height': prefs.get('Workspace.terminalCellHeightPercent', 0),
+        'terminal.advanced_fonts.character_spacing': prefs.get('Workspace.terminalCharacterSpacing', '0'),
+        'terminal.advanced_fonts.fallback_fonts': prefs.get('Workspace.terminalFallbackFontNames', []),
         'terminal.colors.palette': prefs.get('Workspace.terminalUseThemePalette'),
         'terminal.advanced_fonts.ligatures': prefs.get('Workspace.terminalAllowsLigatures'),
     }
     drift = []
     for name, value in actual.items():
         key = 'client.setting.' + name
-        if key in config['settings'] and config['settings'][key] != value:
-            drift.append(f"{name}: expected {config['settings'][key]}, got {value}")
+        if key not in config['settings']:
+            continue
+        expected = config['settings'][key]
+        if name == 'terminal.advanced_fonts.fallback_fonts':
+            expected = [font.strip() for font in expected.split(',') if font.strip()]
+        if expected != value:
+            drift.append(f"{name}: expected {expected}, got {value}")
     return drift
 
 

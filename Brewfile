@@ -27,5 +27,6 @@ brew "zsh-autosuggestions"
 brew "zsh-completions"
 brew "zsh-syntax-highlighting"
 cask "nikitabobko/tap/aerospace"
-cask "font-maple-mono-nl-nf"
+# Maple Mono NL NFM comes from scripts/terminal-fonts.
+cask "font-lxgw-wenkai"
 cask "handy"

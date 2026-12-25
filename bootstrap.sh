@@ -29,7 +29,7 @@ Options:
   --install   Install the base and machine packages, or only a selected profile
   --profile   Select cloud, containers, documents or media without relinking dotfiles
   --audit     Compare installed Homebrew packages with package declarations
-  --check     Read-only report for dependencies, links, Rex, Java and editor tools
+  --check     Read-only report for dependencies, links, terminal fonts and settings, Java and editor tools
   -h, --help  Show this help message
 
 Examples:
@@ -238,6 +238,8 @@ configure_rex() {
   run "$rex_bin" skill setup
   if ((dry_run)); then
     "$repo_root/scripts/configure-rex-client" --dry-run
+  elif "$repo_root/scripts/configure-rex-client" --check >/dev/null 2>&1; then
+    log "Saved Rex client settings are up to date."
   elif ((install_tools)); then
     # Finish installing the other tools before the final installation check.
     "$repo_root/scripts/configure-rex-client" --launch || log "Rex appearance setup is pending."
@@ -267,6 +269,11 @@ link_dotfiles() {
   link_item "$repo_root/.zprofile" "$HOME/.zprofile"
   link_item "$repo_root/.zshrc" "$HOME/.zshrc"
   link_item "$repo_root/.p10k.zsh" "$HOME/.p10k.zsh"
+  if ((dry_run)); then
+    "$repo_root/scripts/configure-terminal-settings" --dry-run
+  else
+    "$repo_root/scripts/configure-terminal-settings"
+  fi
   configure_rex
   configure_handy
 }
@@ -479,6 +486,14 @@ check_installation() {
   check_link "$repo_root/.zprofile" "$HOME/.zprofile"
   check_link "$repo_root/.zshrc" "$HOME/.zshrc"
   check_link "$repo_root/.p10k.zsh" "$HOME/.p10k.zsh"
+  if "$repo_root/scripts/terminal-fonts" --check; then
+    check_ok "Maple Mono NL NFM and LXGW WenKai"
+  else
+    check_bad "terminal fonts (run ./bootstrap.sh --install and check Font Book)"
+  fi
+  if ! "$repo_root/scripts/configure-terminal-settings" --check; then
+    check_bad "terminal settings files (run ./scripts/configure-terminal-settings)"
+  fi
   check_rex
   check_handy
 
@@ -583,6 +598,7 @@ main() {
     ensure_command_line_tools
     configure_homebrew
     install_brew_bundles
+    run "$repo_root/scripts/terminal-fonts" --install
   fi
 
   link_dotfiles
